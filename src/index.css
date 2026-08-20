@@ -1,0 +1,353 @@
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800;900&family=Playfair+Display:ital,wght@0,600;0,800;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@500;700&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Outfit", "Plus Jakarta Sans", sans-serif;
+  --font-serif-luxury: "Playfair Display", Georgia, serif;
+  --font-space: "Space Grotesk", sans-serif;
+}
+
+.font-display {
+  font-family: 'Outfit', 'Plus Jakarta Sans', sans-serif;
+}
+
+.font-luxury {
+  font-family: 'Playfair Display', Georgia, serif;
+}
+
+.font-tech {
+  font-family: 'Space Grotesk', sans-serif;
+}
+
+@utility scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Global Typography & Spacing Optimizations */
+html {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  scroll-behavior: smooth;
+}
+
+body {
+  word-spacing: 0.01em;
+  background-color: #f0f9ff;
+  color: #0f172a;
+}
+
+/* ====================================================
+   CREATIVE CSS UTILITIES, GRADIENTS & ANIMATIONS
+   ==================================================== */
+
+/* Liquid Gradient Text Effects */
+.text-gradient-ocean {
+  background: linear-gradient(135deg, #0284c7 0%, #0369a1 40%, #0d9488 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.text-gradient-sky {
+  background: linear-gradient(135deg, #0284c7 0%, #2563eb 50%, #38bdf8 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.text-gradient-gold {
+  background: linear-gradient(135deg, #b45309 0%, #d97706 40%, #f59e0b 80%, #fbbf24 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* Creative Animated Ambient Mesh Backgrounds */
+.bg-mesh-water {
+  background-color: #f0f9ff;
+  background-image: 
+    radial-gradient(at 10% 20%, rgba(56, 189, 248, 0.22) 0px, transparent 50%),
+    radial-gradient(at 90% 10%, rgba(14, 165, 233, 0.18) 0px, transparent 50%),
+    radial-gradient(at 50% 80%, rgba(99, 102, 241, 0.15) 0px, transparent 50%),
+    radial-gradient(at 80% 90%, rgba(20, 184, 166, 0.15) 0px, transparent 50%);
+}
+
+.bg-mesh-dark {
+  background-color: #0b1329;
+  background-image: 
+    radial-gradient(at 20% 20%, rgba(14, 165, 233, 0.2) 0px, transparent 50%),
+    radial-gradient(at 80% 30%, rgba(99, 102, 241, 0.25) 0px, transparent 50%),
+    radial-gradient(at 50% 80%, rgba(20, 184, 166, 0.18) 0px, transparent 50%);
+}
+
+/* Glassmorphic Creative Panels */
+.glass-panel {
+  background: rgba(255, 255, 255, 0.75);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow: 0 20px 40px -15px rgba(14, 165, 233, 0.12), 0 0 1px rgba(0, 0, 0, 0.05);
+}
+
+.glass-panel-dark {
+  background: rgba(15, 23, 42, 0.85);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.4);
+}
+
+/* Creative Glowing Shadows */
+.shadow-water-glow {
+  box-shadow: 0 10px 30px -5px rgba(14, 165, 233, 0.35), 0 4px 12px -2px rgba(2, 132, 199, 0.2);
+}
+
+.shadow-gold-glow {
+  box-shadow: 0 10px 30px -5px rgba(217, 119, 6, 0.3), 0 4px 12px -2px rgba(245, 158, 11, 0.2);
+}
+
+.shadow-3d-card {
+  box-shadow: 0 20px 35px -10px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(0, 0, 0, 0.04);
+  transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.shadow-3d-card:hover {
+  transform: translateY(-5px) scale(1.01);
+  box-shadow: 0 30px 45px -12px rgba(14, 165, 233, 0.2), 0 2px 6px rgba(0, 0, 0, 0.06);
+}
+
+/* Glossy Button Effects */
+.btn-creative-primary {
+  position: relative;
+  background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+  box-shadow: 0 10px 25px -5px rgba(2, 132, 199, 0.4);
+  overflow: hidden;
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.btn-creative-primary::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -100%;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  transition: left 0.6s ease;
+}
+
+.btn-creative-primary:hover::before {
+  left: 100%;
+}
+
+.btn-creative-primary:hover {
+  box-shadow: 0 15px 30px -5px rgba(2, 132, 199, 0.55);
+  transform: translateY(-2px);
+}
+
+/* Keyframe Animations */
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-10px) rotate(1.5deg);
+  }
+}
+
+@keyframes floatReverse {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(8px) rotate(-1.5deg);
+  }
+}
+
+@keyframes pulseGlow {
+  0%, 100% {
+    opacity: 0.4;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.8;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes shimmerSweep {
+  0% {
+    transform: translateX(-100%) rotate(25deg);
+  }
+  100% {
+    transform: translateX(200%) rotate(25deg);
+  }
+}
+
+@keyframes waterWaveFlow {
+  0% {
+    background-position-x: 0px;
+  }
+  100% {
+    background-position-x: 1000px;
+  }
+}
+
+.animate-float-slow {
+  animation: floatSlow 5s ease-in-out infinite;
+}
+
+.animate-float-reverse {
+  animation: floatReverse 6s ease-in-out infinite;
+}
+
+.animate-pulse-glow {
+  animation: pulseGlow 4s ease-in-out infinite;
+}
+
+.animate-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.animate-shimmer::after {
+  content: '';
+  position: absolute;
+  top: -50%;
+  left: -50%;
+  width: 200%;
+  height: 200%;
+  background: linear-gradient(
+    60deg,
+    transparent 30%,
+    rgba(255, 255, 255, 0.3) 50%,
+    transparent 70%
+  );
+  animation: shimmerSweep 5s infinite;
+  pointer-events: none;
+}
+
+/* Floating Water Bubble Particles Effect & Rising Animation */
+.water-particle {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.9), rgba(56, 189, 248, 0.4));
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.3);
+  pointer-events: none;
+}
+
+@keyframes bubbleRise {
+  0% {
+    transform: translateY(100%) scale(0.6);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.7;
+  }
+  80% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(-120%) scale(1.1);
+    opacity: 0;
+  }
+}
+
+.animate-bubble-1 {
+  animation: bubbleRise 7s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.animate-bubble-2 {
+  animation: bubbleRise 9s cubic-bezier(0.4, 0, 0.6, 1) 2s infinite;
+}
+
+.animate-bubble-3 {
+  animation: bubbleRise 6s cubic-bezier(0.4, 0, 0.6, 1) 4s infinite;
+}
+
+/* Chilled Bottle Condensation Droplets Pattern */
+.chilled-bottle-droplets {
+  background-image: 
+    radial-gradient(circle at 20% 20%, rgba(255, 255, 255, 0.6) 1px, transparent 1.5px),
+    radial-gradient(circle at 60% 70%, rgba(255, 255, 255, 0.5) 1.5px, transparent 2px),
+    radial-gradient(circle at 40% 40%, rgba(56, 189, 248, 0.4) 1px, transparent 1.5px),
+    radial-gradient(circle at 80% 30%, rgba(255, 255, 255, 0.7) 1px, transparent 1.5px);
+  background-size: 24px 24px;
+}
+
+/* Water Caustics Glow Effect */
+.water-caustics-bg {
+  background: 
+    radial-gradient(ellipse at 50% -20%, rgba(56, 189, 248, 0.35), transparent 70%),
+    radial-gradient(ellipse at 20% 80%, rgba(14, 165, 233, 0.25), transparent 60%),
+    radial-gradient(ellipse at 80% 90%, rgba(20, 184, 166, 0.2), transparent 50%);
+}
+
+/* Bottle Glass 3D Reflection Overlay */
+.bottle-glass-reflection {
+  position: relative;
+  overflow: hidden;
+}
+
+.bottle-glass-reflection::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 15%;
+  width: 25%;
+  height: 100%;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.4) 0%, rgba(255, 255, 255, 0.05) 100%);
+  transform: skewX(-12deg);
+  pointer-events: none;
+  z-index: 5;
+}
+
+/* Water Ripple Ring Animation for Action Buttons */
+@keyframes waterRipple {
+  0% {
+    box-shadow: 0 0 0 0 rgba(2, 132, 199, 0.4), 0 0 0 0 rgba(56, 189, 248, 0.3);
+  }
+  70% {
+    box-shadow: 0 0 0 14px rgba(2, 132, 199, 0), 0 0 0 24px rgba(56, 189, 248, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(2, 132, 199, 0), 0 0 0 0 rgba(56, 189, 248, 0);
+  }
+}
+
+.animate-water-ripple {
+  animation: waterRipple 2.5s infinite;
+}
+
+/* Fluid Wave Bottom Divider */
+.water-wave-divider {
+  width: 100%;
+  height: 12px;
+  background: repeating-linear-gradient(
+    90deg,
+    #0284c7,
+    #0284c7 30px,
+    #38bdf8 30px,
+    #38bdf8 60px
+  );
+  mask: radial-gradient(circle at 15px -5px, transparent 15px, black 16px) repeat-x;
+  mask-size: 30px 20px;
+}
+
+@media (max-width: 640px) {
+  p, span, label, input, button, select, textarea {
+    word-spacing: 0.02em;
+    letter-spacing: -0.01em;
+  }
+  
+  h1, h2, h3, h4, h5, h6 {
+    word-spacing: 0.03em;
+    letter-spacing: -0.02em;
+    line-height: 1.22 !important;
+  }
+}
+
+

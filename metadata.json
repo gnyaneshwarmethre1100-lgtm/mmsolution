@@ -1,0 +1,10 @@
+{
+  "name": "Remix: MM Solution B2B Orders",
+  "description": "B2B ordering and custom-label management platform for MM Solution.",
+  "requestFramePermissions": [
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

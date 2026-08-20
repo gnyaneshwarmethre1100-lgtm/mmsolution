@@ -1,0 +1,88 @@
+export type Role = 'admin' | 'customer';
+
+export interface User {
+  id: string;
+  role: Role;
+  name: string;
+  phone: string;
+  email?: string;
+  whatsapp_number?: string;
+  restaurant_name?: string;
+  address_line?: string;
+  pincode?: string;
+  created_at: string;
+  telegram_notifications?: boolean;
+  telegram_chat_id?: string;
+  preferred_notification_channel?: 'email' | 'telegram' | 'both';
+}
+
+export type OrderStatus = 'Pending' | 'Processing' | 'Label-Approval-Pending' | 'Printing' | 'Shipped' | 'Delivered';
+export type BottleSize = '250ml' | '300ml' | '500ml' | '1L' | '2L';
+
+export interface OrderItem {
+  id: string;
+  bottle_size: BottleSize;
+  quantity: number;
+}
+
+export interface Order {
+  id: string; // Document ID
+  order_id: string; // Friendly ID
+  user_id: string | null;
+  status: OrderStatus;
+  total_amount: number;
+  payment_method: string;
+  payment_status: string;
+  items: OrderItem[];
+  required_date: string;
+  created_at: any;
+  customer_details?: {
+    name: string;
+    phone: string;
+    email?: string;
+    restaurant_name: string;
+    address: string;
+    pincode: string;
+    login_email?: string;
+    login_phone?: string;
+  };
+  branding?: {
+    type: string;
+    require_approval: boolean;
+    approval_status?: string;
+  };
+  label_details?: {
+    name?: string;
+    logoText?: string;
+    tagline?: string;
+    phone?: string;
+    address?: string;
+    instagram?: string;
+    themeId?: string;
+    capColor?: string;
+  } | null;
+  syncedToCloud?: boolean;
+}
+
+export interface LabelDesign {
+  id: string;
+  order_id: string;
+  branding_type: 'Custom' | 'Specific' | 'Any';
+  customer_asset_url?: string;
+  admin_mockup_url?: string;
+  approval_status: 'Pending' | 'Approved' | 'Needs-Revision';
+  require_approval: boolean;
+}
+
+export interface OurWorkPhoto {
+  id: string;
+  url: string;
+  title: string;
+  type: string;
+  bottles: string;
+  location?: string;
+  description?: string;
+  created_at: string;
+  created_by?: string;
+}
+
