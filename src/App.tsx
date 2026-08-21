@@ -55,16 +55,8 @@ function Layout({ children }: { children: React.ReactNode }) {
   }, []);
 
   const { isDownloadedOrInstalled, isInstalled, isStandalone } = usePwaInstall();
-  const hasDownloadedApp = Boolean(isDownloadedOrInstalled || isInstalled || isStandalone);
 
   const handleGetAppClick = () => {
-    if (hasDownloadedApp) {
-      toast.success(
-        language === 'en' ? 'App is already installed!' : 'ಆ್ಯಪ್ ಈಗಾಗಲೇ ಇನ್‌ಸ್ಟಾಲ್ ಆಗಿದೆ!',
-        { icon: '📱' }
-      );
-      return;
-    }
     setGetAppModalOpen(true);
   };
 
@@ -76,14 +68,14 @@ function Layout({ children }: { children: React.ReactNode }) {
         window.location.replace(`${window.location.origin}/#${pathname}`);
       }
 
-      // Detect QR Code scan or auto-download query param (only if not already downloaded)
+      // Detect QR Code scan or auto-download query param
       const urlParams = new URLSearchParams(window.location.search);
-      if ((urlParams.get('downloadApp') === 'true' || urlParams.get('download') === 'true') && !hasDownloadedApp) {
-        handleGetAppClick();
+      if (urlParams.get('downloadApp') === 'true' || urlParams.get('download') === 'true') {
+        setGetAppModalOpen(true);
         window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
       }
     }
-  }, [hasDownloadedApp]);
+  }, []);
 
   const handleLogout = () => {
     logout();
@@ -295,21 +287,19 @@ function Layout({ children }: { children: React.ReactNode }) {
         {mobileMenuOpen && (
           <div className="md:hidden bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800 p-4">
             <div className="flex flex-col gap-4">
-              {!hasDownloadedApp && (
-                <button
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    handleGetAppClick();
-                  }}
-                  className="flex items-center justify-between p-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-black text-sm shadow-md"
-                >
-                  <div className="flex items-center gap-2">
-                    <Smartphone className="w-5 h-5" />
-                    <span>{language === 'en' ? 'Download Official Android App (.APK)' : 'ಅಧಿಕೃತ ಆಂಡ್ರಾಯ್ಡ್ ಆ್ಯಪ್ ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ'}</span>
-                  </div>
-                  <Download className="w-4 h-4 animate-bounce" />
-                </button>
-              )}
+              <button
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  handleGetAppClick();
+                }}
+                className="flex items-center justify-between p-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-black text-sm shadow-md"
+              >
+                <div className="flex items-center gap-2">
+                  <Smartphone className="w-5 h-5" />
+                  <span>{language === 'en' ? 'Get App / Download APK' : 'ಆ್ಯಪ್ ಪಡೆಯಿರಿ / APK ಡೌನ್‌ಲೋಡ್'}</span>
+                </div>
+                <Download className="w-4 h-4 animate-bounce" />
+              </button>
 
               {navLinks.map((link) => (
                 <button 
@@ -394,7 +384,7 @@ function Layout({ children }: { children: React.ReactNode }) {
         {children}
       </main>
 
-      {location.pathname !== '/auth' && location.pathname !== '/contact' && (
+      {!location.pathname.startsWith('/admin') && location.pathname !== '/auth' && location.pathname !== '/contact' && (
         <footer className="bg-slate-900 text-slate-400 py-6 sm:py-8 text-sm">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row justify-between items-center gap-6">
             <div className="flex items-center gap-2">
@@ -418,7 +408,7 @@ function Layout({ children }: { children: React.ReactNode }) {
       {/* Real-time System Update & Self-Healing Modal */}
       <AppUpdateModal />
 
-      {location.pathname !== '/auth' && (
+      {!location.pathname.startsWith('/admin') && location.pathname !== '/auth' && (
         <>
           {/* Floating WhatsApp Button */}
           <a
@@ -457,9 +447,7 @@ function Layout({ children }: { children: React.ReactNode }) {
       <ShareModal isOpen={shareModalOpen} onClose={() => setShareModalOpen(false)} />
 
       {/* Get Android App Modal (accessible via direct triggers if needed) */}
-      {!hasDownloadedApp && (
-        <GetAppModal isOpen={getAppModalOpen} onClose={() => setGetAppModalOpen(false)} language={language} />
-      )}
+      <GetAppModal isOpen={getAppModalOpen} onClose={() => setGetAppModalOpen(false)} language={language} />
     </div>
   );
 }

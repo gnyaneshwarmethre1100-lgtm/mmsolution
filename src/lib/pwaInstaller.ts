@@ -70,35 +70,20 @@ class PWAInstallerManager {
       (navigator as any).standalone === true ||
       document.referrer.includes('android-app://');
     
-    if (isStandalone) {
-      this.isInstalled = true;
-    }
+    this.isInstalled = isStandalone;
     return isStandalone;
   }
 
   public isAppDownloadedOrInstalled(): boolean {
     if (typeof window === 'undefined') return false;
-    if (this.checkStandalone() || this.isInstalled) return true;
-    try {
-      if (
-        localStorage.getItem('mm_app_installed_or_downloaded') === 'true' ||
-        localStorage.getItem('pwa_installed') === 'true' ||
-        localStorage.getItem('apk_downloaded') === 'true'
-      ) {
-        return true;
-      }
-    } catch (e) {}
-    return false;
+    return this.checkStandalone();
   }
 
   public markAppDownloaded(source: 'pwa' | 'apk' | 'manual' = 'pwa') {
-    this.isInstalled = true;
     if (typeof window !== 'undefined') {
       try {
-        localStorage.setItem('mm_app_installed_or_downloaded', 'true');
-        if (source === 'pwa') localStorage.setItem('pwa_installed', 'true');
-        if (source === 'apk') localStorage.setItem('apk_downloaded', 'true');
-        localStorage.setItem('app_installed_time', Date.now().toString());
+        localStorage.setItem('mm_last_download_action', source);
+        localStorage.setItem('mm_last_download_time', Date.now().toString());
       } catch (e) {}
     }
     this.notify();
@@ -122,12 +107,11 @@ class PWAInstallerManager {
     const isAndroid = /Android/.test(ua);
     const isInAppBrowser = /(Instagram|FBAN|FBAV|Line|WhatsApp|Snapchat|Telegram|TikTok|Twitter|MicroMessenger)/i.test(ua);
     const isStandalone = this.checkStandalone();
-    const isDownloadedOrInstalled = this.isAppDownloadedOrInstalled();
-    const canPrompt = Boolean(this.deferredPrompt) && !isDownloadedOrInstalled;
+    const canPrompt = Boolean(this.deferredPrompt);
 
     return {
-      isInstalled: this.isInstalled || isStandalone || isDownloadedOrInstalled,
-      isDownloadedOrInstalled,
+      isInstalled: isStandalone,
+      isDownloadedOrInstalled: isStandalone,
       canPrompt,
       isIOS,
       isAndroid,
@@ -156,10 +140,7 @@ class PWAInstallerManager {
   }
 
   public async promptInstall(): Promise<'accepted' | 'dismissed' | 'manual_needed' | 'already_installed'> {
-    if (this.isAppDownloadedOrInstalled()) {
-      return 'already_installed';
-    }
-
+    // Check if browser native prompt is captured and ready
     if (this.deferredPrompt) {
       try {
         this.deferredPrompt.prompt();

@@ -89,6 +89,8 @@ app.get(["/api/download-apk", "/MM_Solution_Water_Bottles.apk"], (req, res) => {
     res.setHeader("Content-Type", "application/vnd.android.package-archive");
     res.setHeader("Content-Disposition", 'attachment; filename="MM_Solution_Water_Bottles.apk"');
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
     
     if (fs.existsSync(apkPath)) {
       return res.sendFile(apkPath);

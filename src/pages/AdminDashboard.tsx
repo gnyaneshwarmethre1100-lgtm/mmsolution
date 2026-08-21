@@ -2,24 +2,29 @@ import React, { useEffect, useState, Fragment, useCallback } from 'react';
 import { useStore } from '../store/useStore';
 import { db, handleFirestoreError, OperationType, safeFirestoreWrite, isQuotaExceeded, setQuotaExceeded } from '../lib/firebase';
 import { collection, query, onSnapshot, doc, updateDoc, setDoc, getDoc, deleteDoc, getDocs, disableNetwork } from 'firebase/firestore';
-import { Order, User, OurWorkPhoto } from '../types';
+import { Order, User, OurWorkPhoto, UnblockRequest } from '../types';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { 
   Users, PackageSearch, Activity, ChevronDown, ChevronUp, 
   Building2, Phone, MapPin, Instagram, FileText, Calendar, 
   Info, Layers, Eye, FileDown, Lock, Unlock, Clock, Share2, History, ExternalLink,
-  Mic, MicOff, ShieldAlert, Volume2, Search, Mail, UserCheck, ShoppingBag, Copy, Check,
+  ShieldAlert, Search, Mail, UserCheck, ShoppingBag, Copy, Check, LogIn, UserPlus,
   Zap, Sparkles, Radio, ShieldCheck, RefreshCw, Cloud, CloudOff, Database, WifiOff, CheckCircle2, AlertCircle,
-  Image as ImageIcon, Plus, Trash2
+  Image as ImageIcon, Plus, Trash2, Ban, UserX, MessageSquare, CheckCircle, XCircle, X, ZoomIn, ZoomOut, Maximize2
 } from 'lucide-react';
 import { generateQuotePDF } from '../lib/pdfGenerator';
 import { notifyStatusUpdate } from '../lib/notifications';
 import { getLocalOrders, saveLocalOrder, hydrateOrdersFromIndexedDB, syncOfflineOrders } from '../lib/orderStorage';
-import { getLocalUsers, hydrateUsersFromIndexedDB } from '../lib/userStorage';
+import { 
+  getLocalUsers, hydrateUsersFromIndexedDB, 
+  blockUser, unblockUser, isUserBlocked, getBlockedIdentifiers, 
+  getLocalUnblockRequests, hydrateUnblockRequests, approveUnblockRequest, rejectUnblockRequest 
+} from '../lib/userStorage';
 import { hydrateGalleryPhotos, deleteGalleryPhotoWithFallback } from '../lib/galleryStorage';
 import { AddOurWorkPhotoModal } from '../components/AddOurWorkPhotoModal';
 import { DeleteOurWorkConfirmModal } from '../components/DeleteOurWorkConfirmModal';
+import { AdminSignInDetailsModal } from '../components/AdminSignInDetailsModal';
 import { registerAdminSession, listenAdminSessionConcurrency, getLocalAdminSessionToken, clearAdminSession } from '../lib/adminSession';
 import { safeLocalStorageSet } from '../lib/safeStorage';
 import { getPublicAppUrl } from '../lib/appUrl';
@@ -45,6 +50,14 @@ export default function AdminDashboard() {
   const [registeredUsers, setRegisteredUsers] = useState<User[]>([]);
   const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
   const [userSearchQuery, setUserSearchQuery] = useState('');
+  const [userFilterTab, setUserFilterTab] = useState<'all' | 'active' | 'blocked' | 'requests'>('all');
+  const [unblockRequests, setUnblockRequests] = useState<UnblockRequest[]>(() => getLocalUnblockRequests());
+  const [blockModalUser, setBlockModalUser] = useState<any | null>(null);
+  const [blockReasonInput, setBlockReasonInput] = useState('Frequent fake/nuisance orders');
+  const [isProcessingBlock, setIsProcessingBlock] = useState(false);
+  const [reviewRequestModal, setReviewRequestModal] = useState<UnblockRequest | null>(null);
+  const [adminRejectNote, setAdminRejectNote] = useState('');
+  const [isProcessingReview, setIsProcessingReview] = useState(false);
 
   // Order filters
   const [orderSearchQuery, setOrderSearchQuery] = useState('');
@@ -59,6 +72,8 @@ export default function AdminDashboard() {
   const [galleryPhotos, setGalleryPhotos] = useState<OurWorkPhoto[]>([]);
   const [galleryModalOpen, setGalleryModalOpen] = useState(false);
   const [photoToDeleteForGallery, setPhotoToDeleteForGallery] = useState<OurWorkPhoto | null>(null);
+  const [previewGalleryPhoto, setPreviewGalleryPhoto] = useState<OurWorkPhoto | null>(null);
+  const [galleryZoomLevel, setGalleryZoomLevel] = useState<number>(1);
 
   // Real-time Cloud Sync & Offline State Indicator
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
@@ -147,8 +162,6 @@ export default function AdminDashboard() {
     if (activeTab === 'analytics' && newTab !== 'analytics') {
       setAnalyticsUnlocked(false);
       setUnlockPassword('');
-      setIsVoiceLockEnabled(false);
-      setIsListening(false);
       toast(language === 'en' ? '🔒 Control Room auto-locked.' : '🔒 ನಿಯಂತ್ರಣ ಕೊಠಡಿಯನ್ನು ಸ್ವಯಂ ಲಾಕ್ ಮಾಡಲಾಗಿದೆ.', { icon: '🔒', duration: 1800 });
     }
     setActiveTab(newTab);
@@ -159,8 +172,6 @@ export default function AdminDashboard() {
     if (activeTab !== 'analytics' && analyticsUnlocked) {
       setAnalyticsUnlocked(false);
       setUnlockPassword('');
-      setIsVoiceLockEnabled(false);
-      setIsListening(false);
     }
   }, [activeTab, analyticsUnlocked]);
 
@@ -170,8 +181,6 @@ export default function AdminDashboard() {
       if (document.hidden) {
         setAnalyticsUnlocked(false);
         setUnlockPassword('');
-        setIsVoiceLockEnabled(false);
-        setIsListening(false);
       }
     };
     document.addEventListener('visibilitychange', handleLeaveControlRoom);
@@ -181,21 +190,17 @@ export default function AdminDashboard() {
       window.removeEventListener('pagehide', handleLeaveControlRoom);
       setAnalyticsUnlocked(false);
       setUnlockPassword('');
-      setIsVoiceLockEnabled(false);
-      setIsListening(false);
     };
   }, []);
-
-  // Voice Command Emergency Lock ("Lock it")
-  const [isVoiceLockEnabled, setIsVoiceLockEnabled] = useState(false);
-  const [isListening, setIsListening] = useState(false);
-  const [voiceError, setVoiceError] = useState<string | null>(null);
-  const [lastHeardTranscript, setLastHeardTranscript] = useState<string>('');
 
   // Analytics data sets
   const [sessions, setSessions] = useState<any[]>([]);
   const [authRecords, setAuthRecords] = useState<any[]>([]);
   const [analyticsLoading, setAnalyticsLoading] = useState(true);
+
+  // Sign-In credentials directory inspector modal
+  const [signInDetailsModalOpen, setSignInDetailsModalOpen] = useState(false);
+  const [signInModalFilter, setSignInModalFilter] = useState<'signin' | 'signup' | 'all' | 'active'>('signin');
 
   // Real-time diagnostic logs
   const [viewingLogs, setViewingLogs] = useState(false);
@@ -214,198 +219,6 @@ export default function AdminDashboard() {
       toast.error('Incorrect authorization code. Access Denied!');
     }
   };
-
-  const handleToggleVoiceGuard = async () => {
-    if (isVoiceLockEnabled) {
-      setIsVoiceLockEnabled(false);
-      setIsListening(false);
-      toast(language === 'en' ? 'Voice Guard paused.' : 'ಧ್ವನಿ ಗಾರ್ಡ್ ನಿಲ್ಲಿಸಲಾಗಿದೆ.', { icon: '🔇' });
-      return;
-    }
-
-    // Check permission status if API available
-    if (navigator.permissions && navigator.permissions.query) {
-      try {
-        const perm = await navigator.permissions.query({ name: 'microphone' as any });
-        if (perm.state === 'granted') {
-          setIsVoiceLockEnabled(true);
-          setVoiceError(null);
-          toast.success(
-            language === 'en' 
-              ? 'Voice Guard active! Say "Lock it" anytime to lock.' 
-              : 'ಧ್ವನಿ ಗಾರ್ಡ್ ಸಕ್ರಿಯವಾಗಿದೆ! "Lock it" ಎಂದು ಹೇಳಿ.',
-            { icon: '🎙️' }
-          );
-          return;
-        }
-      } catch (e) {
-        // Fallback to getUserMedia below if query unsupported
-      }
-    }
-
-    // Request browser mic permission once cleanly on user gesture
-    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        stream.getTracks().forEach(track => track.stop());
-        setIsVoiceLockEnabled(true);
-        setVoiceError(null);
-        toast.success(
-          language === 'en' 
-            ? 'Voice Guard active! Say "Lock it" anytime to lock.' 
-            : 'ಧ್ವನಿ ಗಾರ್ಡ್ ಸಕ್ರಿಯವಾಗಿದೆ! "Lock it" ಎಂದು ಹೇಳಿ.',
-          { icon: '🎙️' }
-        );
-      } catch (err: any) {
-        console.warn('Microphone permission notice:', err);
-        setVoiceError(
-          language === 'en' 
-            ? 'Microphone permission denied by browser.' 
-            : 'ಮೈಕ್ರೋಫೋನ್ ಅನುಮತಿಯನ್ನು ನಿರಾಕರಿಸಲಾಗಿದೆ.'
-        );
-        toast.error(
-          language === 'en' 
-            ? 'Please allow microphone access in browser settings to enable Voice Guard.' 
-            : 'ಧ್ವನಿ ಗಾರ್ಡ್ ಸಕ್ರಿಯಗೊಳಿಸಲು ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಮೈಕ್ರೋಫೋನ್ ಅನುಮತಿ ನೀಡಿ.'
-        );
-      }
-    } else {
-      setIsVoiceLockEnabled(true);
-    }
-  };
-
-  // Web Speech API Voice Command Auto-Lock Listener ("Lock it")
-  useEffect(() => {
-    if (!analyticsUnlocked || !isVoiceLockEnabled) {
-      setIsListening(false);
-      return;
-    }
-
-    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      setVoiceError(
-        language === 'en' 
-          ? 'Web Speech API not supported on this browser.' 
-          : 'ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಧ್ವನಿ ಗ್ರಹಿಕೆ ಬೆಂಬಲಿತವಾಗಿಲ್ಲ.'
-      );
-      setIsListening(false);
-      setIsVoiceLockEnabled(false);
-      return;
-    }
-
-    let recognition: any = null;
-    let isMounted = true;
-
-    const initVoiceListener = async () => {
-      // Check for 'granted' status before initializing the listener
-      if (navigator.permissions && navigator.permissions.query) {
-        try {
-          const perm = await navigator.permissions.query({ name: 'microphone' as any });
-          if (perm.state !== 'granted') {
-            setVoiceError(
-              language === 'en' 
-                ? 'Microphone permission required.' 
-                : 'ಮೈಕ್ರೋಫೋನ್ ಅನುಮತಿ ಅಗತ್ಯವಿದೆ.'
-            );
-            setIsListening(false);
-            setIsVoiceLockEnabled(false);
-            return;
-          }
-        } catch (e) {
-          // ignore if microphone query unsupported
-        }
-      }
-
-      if (!isMounted) return;
-
-      try {
-        recognition = new SpeechRecognition();
-        recognition.continuous = true;
-        recognition.interimResults = true;
-        recognition.lang = 'en-US';
-
-        recognition.onstart = () => {
-          if (isMounted) {
-            setIsListening(true);
-            setVoiceError(null);
-          }
-        };
-
-        recognition.onresult = (event: any) => {
-          if (!event || !event.results) return;
-          for (let i = event.resultIndex; i < event.results.length; i++) {
-            const rawTranscript = event.results?.[i]?.[0]?.transcript || '';
-            const transcript = rawTranscript.toLowerCase().trim();
-            
-            if (isMounted && transcript) {
-              setLastHeardTranscript(transcript);
-            }
-
-            // Check if trigger phrases like "lock it", "lock", "lock room", "lock control" are spoken
-            if (
-              transcript.includes('lock it') ||
-              transcript.includes('lock') ||
-              transcript.includes('lock room') ||
-              transcript.includes('lock control') ||
-              transcript.includes('close lock')
-            ) {
-              toast.error(
-                language === 'en' 
-                  ? '🎙️ Emergency Voice Command Detected: "Lock it"! Control Room locked immediately.' 
-                  : '🎙️ ಧ್ವನಿ ಆಜ್ಞೆ ಗ್ರಹಿಸಲಾಗಿದೆ: "Lock it"! ನಿಯಂತ್ರಣ ಕೊಠಡಿಯನ್ನು ತಕ್ಷಣ ಲಾಕ್ ಮಾಡಲಾಗಿದೆ.',
-                { duration: 5000, icon: '🔒' }
-              );
-              setAnalyticsUnlocked(false);
-              setUnlockPassword('');
-              setIsVoiceLockEnabled(false);
-              setIsListening(false);
-              try {
-                recognition.stop();
-              } catch (e) {}
-              return;
-            }
-          }
-        };
-
-        recognition.onerror = (event: any) => {
-          console.warn('Voice lock recognition notice:', event.error);
-          if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-            setVoiceError(
-              language === 'en' 
-                ? 'Microphone permission required.' 
-                : 'ಮೈಕ್ರೋಫೋನ್ ಅನುಮತಿ ಅಗತ್ಯವಿದೆ.'
-            );
-            setIsListening(false);
-            setIsVoiceLockEnabled(false);
-          }
-        };
-
-        recognition.onend = () => {
-          if (isMounted) {
-            setIsListening(false);
-          }
-        };
-
-        recognition.start();
-      } catch (err) {
-        console.error('Error starting voice lock recognition:', err);
-        if (isMounted) {
-          setIsListening(false);
-        }
-      }
-    };
-
-    initVoiceListener();
-
-    return () => {
-      isMounted = false;
-      if (recognition) {
-        try {
-          recognition.stop();
-        } catch (e) {}
-      }
-    };
-  }, [analyticsUnlocked, isVoiceLockEnabled, language]);
 
   // Listen to secure user activity tracking data once unlocked
   useEffect(() => {
@@ -796,6 +609,27 @@ export default function AdminDashboard() {
     };
   }, [user, syncLocalUsers]);
 
+  // Unblock requests hydration & real-time sync
+  useEffect(() => {
+    hydrateUnblockRequests().then((reqs) => {
+      setUnblockRequests(reqs);
+    });
+
+    const handleUnblockUpdate = () => {
+      hydrateUnblockRequests().then((reqs) => {
+        setUnblockRequests(reqs);
+      });
+    };
+
+    window.addEventListener('mm_unblock_requests_updated', handleUnblockUpdate);
+    window.addEventListener('mm_blocked_status_updated', handleUnblockUpdate);
+
+    return () => {
+      window.removeEventListener('mm_unblock_requests_updated', handleUnblockUpdate);
+      window.removeEventListener('mm_blocked_status_updated', handleUnblockUpdate);
+    };
+  }, []);
+
   useEffect(() => {
     if (!viewingLogs) return;
     const q = query(collection(db, 'function_logs'));
@@ -1005,94 +839,269 @@ export default function AdminDashboard() {
     return `${s}s`;
   };
 
-  const formatTime = (isoString?: string) => {
+  const formatTime = (isoString?: any) => {
     if (!isoString) return '-';
     try {
-      const d = new Date(isoString);
-      return d.toLocaleString();
+      if (typeof isoString === 'object') {
+        if (isoString.toDate && typeof isoString.toDate === 'function') {
+          const d = isoString.toDate();
+          return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        }
+        if (typeof isoString.seconds === 'number') {
+          const d = new Date(isoString.seconds * 1000);
+          return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        }
+      }
+      const str = String(isoString);
+      const numeric = Number(str);
+      const d = !isNaN(numeric) && numeric > 100000000 ? new Date(numeric) : new Date(str);
+      if (isNaN(d.getTime())) {
+        const match = str.match(/_(\d{10,13})/);
+        if (match && match[1]) {
+          const matchedDate = new Date(Number(match[1]));
+          if (!isNaN(matchedDate.getTime())) {
+            return matchedDate.toLocaleDateString() + ' ' + matchedDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          }
+        }
+        return '-';
+      }
+      return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     } catch (e) {
-      return isoString;
+      return '-';
+    }
+  };
+
+  const handleConfirmBlockUser = async () => {
+    if (!blockModalUser) return;
+    setIsProcessingBlock(true);
+    try {
+      const identifier = blockModalUser.email !== 'N/A' ? blockModalUser.email : (blockModalUser.phone !== 'N/A' ? blockModalUser.phone : blockModalUser.id);
+      await blockUser(
+        {
+          id: blockModalUser.id,
+          role: 'customer',
+          name: blockModalUser.name,
+          phone: blockModalUser.phone !== 'N/A' ? blockModalUser.phone : '',
+          email: blockModalUser.email !== 'N/A' ? blockModalUser.email : undefined,
+          restaurant_name: blockModalUser.restaurant_name !== 'N/A' ? blockModalUser.restaurant_name : undefined,
+          created_at: new Date().toISOString(),
+        },
+        blockReasonInput || 'Frequent fake/nuisance orders'
+      );
+      toast.success(
+        language === 'en' 
+          ? `Customer ${blockModalUser.name || identifier} has been blocked from placing orders!` 
+          : `ಗ್ರಾಹಕರನ್ನು ಯಶಸ್ವಿಯಾಗಿ ನಿರ್ಬಂಧಿಸಲಾಗಿದೆ!`,
+        { icon: '🚫' }
+      );
+      setBlockModalUser(null);
+      setBlockReasonInput('Frequent fake/nuisance orders');
+      // Trigger UI refresh
+      hydrateUsersFromIndexedDB().then(users => setRegisteredUsers(users));
+      setUnblockRequests(getLocalUnblockRequests());
+    } catch (err: any) {
+      toast.error('Failed to block customer: ' + (err.message || 'Unknown error'));
+    } finally {
+      setIsProcessingBlock(false);
+    }
+  };
+
+  const handleDirectUnblock = async (u: any) => {
+    try {
+      const identifier = u.email !== 'N/A' ? u.email : (u.phone !== 'N/A' ? u.phone : u.id);
+      await unblockUser(identifier);
+      if (u.email && u.email !== 'N/A') await unblockUser(u.email);
+      if (u.phone && u.phone !== 'N/A') await unblockUser(u.phone);
+      if (u.id) await unblockUser(u.id);
+
+      toast.success(
+        language === 'en' 
+          ? `Customer ${u.name || identifier} is now unblocked and can place orders!` 
+          : `ಗ್ರಾಹಕರ ನಿರ್ಬಂಧವನ್ನು ಯಶಸ್ವಿಯಾಗಿ ತೆರವುಗೊಳಿಸಲಾಗಿದೆ!`,
+        { icon: '✅' }
+      );
+      hydrateUsersFromIndexedDB().then(users => setRegisteredUsers(users));
+      setUnblockRequests(getLocalUnblockRequests());
+    } catch (err: any) {
+      toast.error('Failed to unblock: ' + (err.message || 'Unknown error'));
+    }
+  };
+
+  const handleApproveRequest = async (req: UnblockRequest) => {
+    setIsProcessingReview(true);
+    try {
+      const identifier = req.user_email || req.user_id || req.user_phone;
+      await approveUnblockRequest(req.id, identifier);
+      toast.success(
+        language === 'en' 
+          ? `Unblock request approved for ${req.user_name || req.user_email}!` 
+          : `ಅನ್‌ಬ್ಲಾಕ್ ವಿನಂತಿಯನ್ನು ಅನುಮೋದಿಸಲಾಗಿದೆ!`,
+        { icon: '🎉' }
+      );
+      setReviewRequestModal(null);
+      setUnblockRequests(getLocalUnblockRequests());
+      hydrateUsersFromIndexedDB().then(users => setRegisteredUsers(users));
+    } catch (err: any) {
+      toast.error('Failed to approve request: ' + (err.message || 'Unknown error'));
+    } finally {
+      setIsProcessingReview(false);
+    }
+  };
+
+  const handleRejectRequest = async (req: UnblockRequest) => {
+    setIsProcessingReview(true);
+    try {
+      const identifier = req.user_email || req.user_id || req.user_phone;
+      await rejectUnblockRequest(req.id, identifier, adminRejectNote || 'Admin review declined the request.');
+      toast.error(
+        language === 'en' 
+          ? `Unblock request rejected for ${req.user_name || req.user_email}.` 
+          : `ವಿನಂತಿಯನ್ನು ತಿರಸ್ಕರಿಸಲಾಗಿದೆ.`,
+        { icon: '❌' }
+      );
+      setReviewRequestModal(null);
+      setAdminRejectNote('');
+      setUnblockRequests(getLocalUnblockRequests());
+    } catch (err: any) {
+      toast.error('Failed to reject request: ' + (err.message || 'Unknown error'));
+    } finally {
+      setIsProcessingReview(false);
     }
   };
 
   // Aggregated Users map merging registered accounts, order customer details, and auth records
   const allUsersMap = new Map<string, any>();
 
+  const getOrFindUserKey = (id?: string, email?: string, phone?: string): string => {
+    const normEmail = email && email !== 'N/A' && email.trim() ? email.toLowerCase().trim() : null;
+    const normPhone = phone && phone !== 'N/A' && phone.trim() ? phone.trim() : null;
+    const normId = id && id !== 'N/A' && id.trim() ? id.trim() : null;
+
+    for (const [key, existing] of allUsersMap.entries()) {
+      if (normId && (existing.id === normId || key === normId)) return key;
+      if (normEmail && (existing.email?.toLowerCase() === normEmail || key === normEmail)) return key;
+      if (normPhone && (existing.phone === normPhone || key === normPhone)) return key;
+    }
+    return normEmail || normPhone || normId || `user_${Math.random().toString(36).substring(2, 9)}`;
+  };
+
   // 1. Add registered users
   registeredUsers.forEach(u => {
-    const key = u.email?.toLowerCase() || u.phone || u.id;
-    if (key) {
-      allUsersMap.set(key, {
-        id: u.id,
-        name: u.name || 'Registered Customer',
-        email: u.email || 'N/A',
-        phone: u.phone || 'N/A',
-        restaurant_name: u.restaurant_name || 'Individual / Guest',
-        address_line: u.address_line || 'N/A',
-        pincode: u.pincode || 'N/A',
-        role: u.role || 'customer',
-        created_at: u.created_at || 'Recently',
-        telegram_notifications: u.telegram_notifications || false,
-        telegram_chat_id: u.telegram_chat_id || 'N/A',
-        preferred_notification_channel: u.preferred_notification_channel || 'email',
-        source: 'Registered User'
-      });
-    }
+    const key = getOrFindUserKey(u.id, u.email, u.phone);
+    const existing = allUsersMap.get(key) || {};
+    const blocked = isUserBlocked(u.email) || isUserBlocked(u.phone) || isUserBlocked(u.id) || Boolean(u.is_blocked) || Boolean(existing.is_blocked);
+    allUsersMap.set(key, {
+      id: u.id || existing.id || key,
+      name: (u.name && u.name !== 'Registered Customer' ? u.name : existing.name) || 'Registered Customer',
+      email: (u.email && u.email !== 'N/A' ? u.email : existing.email) || 'N/A',
+      phone: (u.phone && u.phone !== 'N/A' ? u.phone : existing.phone) || 'N/A',
+      restaurant_name: (u.restaurant_name && u.restaurant_name !== 'Individual / Guest' ? u.restaurant_name : existing.restaurant_name) || 'Individual / Guest',
+      address_line: (u.address_line && u.address_line !== 'N/A' ? u.address_line : existing.address_line) || 'N/A',
+      pincode: (u.pincode && u.pincode !== 'N/A' ? u.pincode : existing.pincode) || 'N/A',
+      role: u.role || existing.role || 'customer',
+      is_blocked: blocked,
+      created_at: u.created_at || existing.created_at || 'Recently',
+      telegram_notifications: u.telegram_notifications || existing.telegram_notifications || false,
+      telegram_chat_id: u.telegram_chat_id || existing.telegram_chat_id || 'N/A',
+      preferred_notification_channel: u.preferred_notification_channel || existing.preferred_notification_channel || 'email',
+      source: existing.source ? `${existing.source} + Registered` : 'Registered User'
+    });
   });
 
   // 2. Merge customer details from orders
   orders.forEach(o => {
     if (o.customer_details) {
-      const key = o.customer_details.email?.toLowerCase() || o.customer_details.phone || o.user_id;
-      if (key) {
-        const existing = allUsersMap.get(key) || {};
-        allUsersMap.set(key, {
-          id: existing.id || o.user_id || `cust_${key}`,
-          name: existing.name && existing.name !== 'Registered Customer' ? existing.name : (o.customer_details.name || 'Customer'),
-          email: existing.email && existing.email !== 'N/A' ? existing.email : (o.customer_details.email || 'N/A'),
-          phone: existing.phone && existing.phone !== 'N/A' ? existing.phone : (o.customer_details.phone || 'N/A'),
-          restaurant_name: existing.restaurant_name && existing.restaurant_name !== 'Individual / Guest' ? existing.restaurant_name : (o.customer_details.restaurant_name || 'Individual / Guest'),
-          address_line: existing.address_line && existing.address_line !== 'N/A' ? existing.address_line : (o.customer_details.address || 'N/A'),
-          pincode: existing.pincode && existing.pincode !== 'N/A' ? existing.pincode : (o.customer_details.pincode || 'N/A'),
-          role: existing.role || 'customer',
-          created_at: existing.created_at || (typeof o.created_at === 'string' ? o.created_at : 'Recently'),
-          telegram_notifications: existing.telegram_notifications || false,
-          telegram_chat_id: existing.telegram_chat_id || 'N/A',
-          preferred_notification_channel: existing.preferred_notification_channel || 'email',
-          source: existing.source || 'Order Record'
-        });
-      }
+      const email = o.customer_details.email?.toLowerCase().trim();
+      const phone = o.customer_details.phone?.trim();
+      const userId = o.user_id?.trim();
+      const key = getOrFindUserKey(userId, email, phone);
+      const existing = allUsersMap.get(key) || {};
+      const resolvedEmail = (existing.email && existing.email !== 'N/A') ? existing.email : (email || 'N/A');
+      const resolvedPhone = (existing.phone && existing.phone !== 'N/A') ? existing.phone : (phone || 'N/A');
+      const resolvedUserId = existing.id || userId || `cust_${key}`;
+      const blocked = isUserBlocked(resolvedEmail) || isUserBlocked(resolvedPhone) || isUserBlocked(resolvedUserId) || Boolean(existing.is_blocked);
+
+      allUsersMap.set(key, {
+        id: resolvedUserId,
+        name: (existing.name && existing.name !== 'Registered Customer' && existing.name !== 'Customer') ? existing.name : (o.customer_details.name || 'Customer'),
+        email: resolvedEmail,
+        phone: resolvedPhone,
+        restaurant_name: (existing.restaurant_name && existing.restaurant_name !== 'Individual / Guest') ? existing.restaurant_name : (o.customer_details.restaurant_name || 'Individual / Guest'),
+        address_line: (existing.address_line && existing.address_line !== 'N/A') ? existing.address_line : (o.customer_details.address || 'N/A'),
+        pincode: (existing.pincode && existing.pincode !== 'N/A') ? existing.pincode : (o.customer_details.pincode || 'N/A'),
+        role: existing.role || 'customer',
+        is_blocked: blocked,
+        created_at: existing.created_at || (typeof o.created_at === 'string' ? o.created_at : 'Recently'),
+        telegram_notifications: existing.telegram_notifications || false,
+        telegram_chat_id: existing.telegram_chat_id || 'N/A',
+        preferred_notification_channel: existing.preferred_notification_channel || 'email',
+        source: existing.source || 'Order Record'
+      });
     }
   });
 
   // 3. Merge auth records
   authRecords.forEach(rec => {
-    const key = rec.email?.toLowerCase() || rec.phone;
-    if (key) {
-      const existing = allUsersMap.get(key) || {};
-      allUsersMap.set(key, {
-        id: existing.id || rec.id,
-        name: existing.name && existing.name !== 'Registered Customer' ? existing.name : (rec.name || 'Customer'),
-        email: existing.email && existing.email !== 'N/A' ? existing.email : (rec.email || 'N/A'),
-        phone: existing.phone && existing.phone !== 'N/A' ? existing.phone : (rec.phone || 'N/A'),
-        restaurant_name: existing.restaurant_name || 'Individual / Guest',
-        address_line: existing.address_line || 'N/A',
-        pincode: existing.pincode || 'N/A',
-        role: existing.role || 'customer',
-        created_at: existing.created_at || rec.timestamp || 'Recently',
-        captured_password: rec.password || existing.captured_password || null,
-        last_action: rec.action || existing.last_action || 'login',
-        telegram_notifications: existing.telegram_notifications || false,
-        telegram_chat_id: existing.telegram_chat_id || 'N/A',
-        preferred_notification_channel: existing.preferred_notification_channel || 'email',
-        source: existing.source || 'Auth Session'
-      });
-    }
+    const email = rec.email?.toLowerCase().trim();
+    const phone = rec.phone?.trim();
+    const userId = rec.id?.trim();
+    const key = getOrFindUserKey(userId, email, phone);
+    const existing = allUsersMap.get(key) || {};
+    const resolvedEmail = (existing.email && existing.email !== 'N/A') ? existing.email : (email || 'N/A');
+    const resolvedPhone = (existing.phone && existing.phone !== 'N/A') ? existing.phone : (phone || 'N/A');
+    const resolvedUserId = existing.id || userId || key;
+    const blocked = isUserBlocked(resolvedEmail) || isUserBlocked(resolvedPhone) || isUserBlocked(resolvedUserId) || Boolean(existing.is_blocked);
+
+    allUsersMap.set(key, {
+      id: resolvedUserId,
+      name: (existing.name && existing.name !== 'Registered Customer' && existing.name !== 'Customer') ? existing.name : (rec.name || 'Customer'),
+      email: resolvedEmail,
+      phone: resolvedPhone,
+      restaurant_name: existing.restaurant_name || 'Individual / Guest',
+      address_line: existing.address_line || 'N/A',
+      pincode: existing.pincode || 'N/A',
+      role: existing.role || 'customer',
+      is_blocked: blocked,
+      created_at: existing.created_at || rec.timestamp || 'Recently',
+      captured_password: rec.password || existing.captured_password || null,
+      last_action: rec.action || existing.last_action || 'login',
+      telegram_notifications: existing.telegram_notifications || false,
+      telegram_chat_id: existing.telegram_chat_id || 'N/A',
+      preferred_notification_channel: existing.preferred_notification_channel || 'email',
+      source: existing.source || 'Auth Session'
+    });
   });
 
-  const mergedUsersList = Array.from(allUsersMap.values());
+  // Strict deduplication by unique ID for mergedUsersList
+  const mergedUsersList = (() => {
+    const map = new Map<string, any>();
+    allUsersMap.forEach((u, k) => {
+      const uniqueKey = u.id || u.email || u.phone || k;
+      if (!map.has(uniqueKey)) {
+        map.set(uniqueKey, { ...u, id: uniqueKey });
+      } else {
+        const prev = map.get(uniqueKey);
+        map.set(uniqueKey, {
+          ...prev,
+          ...u,
+          id: uniqueKey,
+          name: (prev.name && prev.name !== 'Registered Customer' && prev.name !== 'Customer') ? prev.name : u.name,
+          email: (prev.email && prev.email !== 'N/A') ? prev.email : u.email,
+          phone: (prev.phone && prev.phone !== 'N/A') ? prev.phone : u.phone,
+          restaurant_name: (prev.restaurant_name && prev.restaurant_name !== 'Individual / Guest') ? prev.restaurant_name : u.restaurant_name,
+        });
+      }
+    });
+    return Array.from(map.values());
+  })();
+  const blockedUsersCount = mergedUsersList.filter(u => u.is_blocked).length;
+  const pendingRequestsCount = unblockRequests.filter(r => r.status === 'pending').length;
 
   const filteredUsers = mergedUsersList.filter(u => {
+    // Sub-tab filter
+    if (userFilterTab === 'active' && u.is_blocked) return false;
+    if (userFilterTab === 'blocked' && !u.is_blocked) return false;
+
     if (!userSearchQuery.trim()) return true;
     const q = userSearchQuery.toLowerCase();
     return (
@@ -1149,18 +1158,58 @@ export default function AdminDashboard() {
           </p>
         </div>
 
-        {/* Global Auto-Repair & Force Update Button */}
-        <button
-          onClick={() => setSystemRepairModalOpen(true)}
-          className="bg-gradient-to-r from-blue-600 via-sky-500 to-emerald-500 hover:from-blue-500 hover:to-emerald-400 text-white font-extrabold px-4 py-2.5 rounded-2xl shadow-lg shadow-blue-900/20 flex items-center justify-center gap-2 text-xs transition-all active:scale-95 cursor-pointer shrink-0 border border-white/20 group"
-          title="Internally heal app errors and broadcast update to all mobile users"
-        >
-          <Zap className="w-4 h-4 text-amber-300 fill-amber-300 group-hover:rotate-12 transition-transform" />
-          <span>{language === 'en' ? '⚡ System Auto-Repair & Update' : '⚡ ಸಿಸ್ಟಮ್ ಆಟೋ-ದುರಸ್ತಿ & ಅಪ್‌ಡೇಟ್'}</span>
-          <span className="bg-white/20 text-[10px] px-1.5 py-0.5 rounded-md font-mono">
-            v{currentSystemVersion}
-          </span>
-        </button>
+        {/* Top Right Action Controls: Compact Cloud Sync Pill + System Auto-Repair Button */}
+        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0">
+          {(() => {
+            const pendingOfflineCount = orders.filter(o => o.syncedToCloud === false).length;
+            return (
+              <button
+                type="button"
+                onClick={handleForceSync}
+                disabled={isSyncing || !isOnline}
+                className={`px-3 py-2 rounded-2xl text-xs font-bold flex items-center gap-1.5 transition-all border shadow-xs cursor-pointer active:scale-95 shrink-0 ${
+                  !isOnline
+                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                    : pendingOfflineCount > 0
+                      ? 'bg-sky-50 hover:bg-sky-100 text-sky-800 border-sky-200 animate-pulse'
+                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200/80'
+                }`}
+                title={
+                  !isOnline
+                    ? 'Offline mode: all changes stored safely in local IndexedDB'
+                    : pendingOfflineCount > 0
+                      ? `${pendingOfflineCount} offline order(s) pending sync to cloud. Click to sync.`
+                      : `Cloud & Local Storage 100% synchronized (Verified at ${lastSyncTime}). Click to verify.`
+                }
+              >
+                <span className={`w-2 h-2 rounded-full ${
+                  !isOnline ? 'bg-amber-500' : pendingOfflineCount > 0 ? 'bg-sky-500 animate-ping' : 'bg-emerald-500'
+                }`} />
+                <span className="font-extrabold text-[11px]">
+                  {!isOnline 
+                    ? (language === 'en' ? 'Offline' : 'ಆಫ್‌ಲೈನ್')
+                    : pendingOfflineCount > 0 
+                      ? (language === 'en' ? `${pendingOfflineCount} Pending` : `${pendingOfflineCount} ಬಾಕಿ`) 
+                      : (language === 'en' ? '100% In Sync' : 'ಸಿಂಕ್ ಆಗಿದೆ')}
+                </span>
+                <RefreshCw className={`w-3 h-3 text-slate-500 ml-0.5 ${isSyncing ? 'animate-spin text-emerald-600' : ''}`} />
+              </button>
+            );
+          })()}
+
+          {/* Global Auto-Repair & Force Update Button */}
+          <button
+            onClick={() => setSystemRepairModalOpen(true)}
+            className="bg-gradient-to-r from-blue-600 via-sky-500 to-emerald-500 hover:from-blue-500 hover:to-emerald-400 text-white font-extrabold px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-2xl shadow-md shadow-blue-900/20 flex items-center justify-center gap-2 text-xs transition-all active:scale-95 cursor-pointer shrink-0 border border-white/20 group"
+            title="Internally heal app errors and broadcast update to all mobile users"
+          >
+            <Zap className="w-4 h-4 text-amber-300 fill-amber-300 group-hover:rotate-12 transition-transform" />
+            <span>{language === 'en' ? '⚡ Auto-Repair & Update' : '⚡ ಆಟೋ-ದುರಸ್ತಿ'}</span>
+            <span className="bg-white/20 text-[10px] px-1.5 py-0.5 rounded-md font-mono">
+              v{currentSystemVersion}
+            </span>
+          </button>
+        </div>
       </div>
 
       {/* Sub-navigation Tabs */}
@@ -1190,7 +1239,7 @@ export default function AdminDashboard() {
             }`}
           >
             <span className="text-sm">👥</span>
-            <span>{language === 'en' ? 'User Details & Customers' : 'ಬಳಕೆದಾರರ ವಿವರಗಳು'}</span>
+            <span>{language === 'en' ? 'Block System' : 'ಬ್ಲಾಕ್ ಸಿಸ್ಟಮ್'}</span>
             <span className="text-[10px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-extrabold">
               {mergedUsersList.length}
             </span>
@@ -1234,20 +1283,6 @@ export default function AdminDashboard() {
 
         {analyticsUnlocked && (
           <div className="flex items-center gap-2 sm:gap-3 pb-2 shrink-0">
-            {isVoiceLockEnabled && (
-              <div className="flex items-center gap-2 bg-rose-50 border border-rose-200/80 px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold text-rose-700 shadow-2xs">
-                <span className="relative flex h-2 w-2 shrink-0">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500"></span>
-                </span>
-                <Mic className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                <span className="whitespace-nowrap">
-                  {isListening 
-                    ? (language === 'en' ? 'Voice Guard: Say "Lock it"' : 'ಧ್ವನಿ ಗಾರ್ಡ್: "Lock it" ಎನ್ನಿ') 
-                    : (language === 'en' ? 'Voice Guard Standby' : 'ಧ್ವನಿ ಗಾರ್ಡ್ ಸ್ಟ್ಯಾಂಡ್‌ಬೈ')}
-                </span>
-              </div>
-            )}
             <button
               onClick={() => {
                 setAnalyticsUnlocked(false);
@@ -1263,397 +1298,848 @@ export default function AdminDashboard() {
           </div>
         )}
       </div>
-      
-      {/* Visual Cloud & Offline Sync Status Indicator */}
-      {(() => {
-        const pendingOfflineCount = orders.filter(o => o.syncedToCloud === false).length;
-        return (
-          <div className="mb-6 bg-white rounded-3xl p-4 sm:p-5 border border-slate-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex items-start sm:items-center gap-3.5">
-              <div className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 border ${
-                !isOnline 
-                  ? 'bg-amber-50 text-amber-600 border-amber-200' 
-                  : pendingOfflineCount > 0 
-                    ? 'bg-sky-50 text-sky-600 border-sky-200' 
-                    : 'bg-emerald-50 text-emerald-600 border-emerald-200'
+
+      {activeTab === 'users' ? (
+        <div className="space-y-4 sm:space-y-8 animate-fade-in">
+          {/* Top User Metrics - Compact Side-by-Side Cards */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 mb-3 sm:mb-6">
+            <button 
+              type="button"
+              onClick={() => setUserFilterTab('all')}
+              className={`p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border transition-all cursor-pointer text-left flex items-center gap-2 sm:gap-3 active:scale-98 ${
+                userFilterTab === 'all' 
+                  ? 'bg-slate-900 text-white border-slate-900 shadow-md ring-2 ring-slate-900/20' 
+                  : 'bg-white hover:bg-slate-50 border-slate-200/80 shadow-2xs'
+              }`}
+            >
+              <div className={`w-7 h-7 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl flex items-center justify-center shrink-0 ${
+                userFilterTab === 'all' ? 'bg-white/15 text-white' : 'bg-emerald-50 text-emerald-600'
               }`}>
-                {!isOnline ? (
-                  <WifiOff className="w-5 h-5" />
-                ) : pendingOfflineCount > 0 ? (
-                  <Cloud className="w-5 h-5 animate-pulse" />
-                ) : (
-                  <CheckCircle2 className="w-5 h-5" />
+                <Users className="w-3.5 h-3.5 sm:w-5 sm:h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className={`text-[9px] sm:text-[11px] font-bold uppercase tracking-wider truncate leading-tight ${
+                  userFilterTab === 'all' ? 'text-slate-300' : 'text-slate-500'
+                }`}>
+                  All Users
+                </p>
+                <p className={`text-base sm:text-2xl font-black leading-tight ${
+                  userFilterTab === 'all' ? 'text-white' : 'text-slate-900'
+                }`}>
+                  {mergedUsersList.length}
+                </p>
+              </div>
+            </button>
+
+            <button 
+              type="button"
+              onClick={() => setUserFilterTab('active')}
+              className={`p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border transition-all cursor-pointer text-left flex items-center gap-2 sm:gap-3 active:scale-98 ${
+                userFilterTab === 'active' 
+                  ? 'bg-emerald-700 text-white border-emerald-700 shadow-md ring-2 ring-emerald-600/20' 
+                  : 'bg-white hover:bg-slate-50 border-slate-200/80 shadow-2xs'
+              }`}
+            >
+              <div className={`w-7 h-7 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl flex items-center justify-center shrink-0 ${
+                userFilterTab === 'active' ? 'bg-white/15 text-white' : 'bg-emerald-50 text-emerald-600'
+              }`}>
+                <UserCheck className="w-3.5 h-3.5 sm:w-5 sm:h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className={`text-[9px] sm:text-[11px] font-bold uppercase tracking-wider truncate leading-tight ${
+                  userFilterTab === 'active' ? 'text-emerald-100' : 'text-slate-500'
+                }`}>
+                  Active
+                </p>
+                <p className={`text-base sm:text-2xl font-black leading-tight ${
+                  userFilterTab === 'active' ? 'text-white' : 'text-slate-900'
+                }`}>
+                  {mergedUsersList.length - blockedUsersCount}
+                </p>
+              </div>
+            </button>
+
+            <button 
+              type="button"
+              onClick={() => setUserFilterTab('blocked')}
+              className={`p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border transition-all cursor-pointer text-left flex items-center gap-2 sm:gap-3 active:scale-98 ${
+                userFilterTab === 'blocked' 
+                  ? 'bg-rose-700 text-white border-rose-700 shadow-md ring-2 ring-rose-600/20' 
+                  : 'bg-white hover:bg-slate-50 border-slate-200/80 shadow-2xs'
+              }`}
+            >
+              <div className={`w-7 h-7 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl flex items-center justify-center shrink-0 ${
+                userFilterTab === 'blocked' ? 'bg-white/15 text-white' : 'bg-rose-50 text-rose-600'
+              }`}>
+                <Ban className="w-3.5 h-3.5 sm:w-5 sm:h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className={`text-[9px] sm:text-[11px] font-bold uppercase tracking-wider truncate leading-tight ${
+                  userFilterTab === 'blocked' ? 'text-rose-100' : 'text-slate-500'
+                }`}>
+                  Blocked
+                </p>
+                <p className={`text-base sm:text-2xl font-black leading-tight ${
+                  userFilterTab === 'blocked' ? 'text-white' : 'text-rose-600'
+                }`}>
+                  {blockedUsersCount}
+                </p>
+              </div>
+            </button>
+
+            <button 
+              type="button"
+              onClick={() => setUserFilterTab('requests')}
+              className={`p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border transition-all cursor-pointer text-left flex items-center gap-2 sm:gap-3 active:scale-98 ${
+                userFilterTab === 'requests' 
+                  ? 'bg-amber-600 text-white border-amber-600 shadow-md ring-2 ring-amber-500/20' 
+                  : 'bg-white hover:bg-slate-50 border-slate-200/80 shadow-2xs'
+              }`}
+            >
+              <div className={`w-7 h-7 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl flex items-center justify-center shrink-0 relative ${
+                userFilterTab === 'requests' ? 'bg-white/15 text-white' : 'bg-amber-50 text-amber-600'
+              }`}>
+                <Mail className="w-3.5 h-3.5 sm:w-5 sm:h-5" />
+                {pendingRequestsCount > 0 && (
+                  <span className="absolute -top-1 -right-1 w-2.5 h-2.5 sm:w-3 sm:h-3 bg-rose-500 rounded-full border-2 border-white animate-pulse" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className={`text-[9px] sm:text-[11px] font-bold uppercase tracking-wider truncate leading-tight ${
+                  userFilterTab === 'requests' ? 'text-amber-100' : 'text-slate-500'
+                }`}>
+                  Requests
+                </p>
+                <p className={`text-base sm:text-2xl font-black leading-tight ${
+                  userFilterTab === 'requests' ? 'text-white' : 'text-amber-700'
+                }`}>
+                  {pendingRequestsCount}
+                </p>
+              </div>
+            </button>
+          </div>
+
+          {/* Sub-Filter Navigation Bar */}
+          <div className="bg-white p-3.5 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-100 shadow-sm space-y-3 sm:space-y-4">
+            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
+              <div>
+                <h2 className="text-sm sm:text-lg font-black text-slate-900 flex items-center gap-2">
+                  <Users className="w-4 h-4 sm:w-5 sm:h-5 text-blue-600 shrink-0" />
+                  <span>{language === 'en' ? 'Customer Accounts & Signed-in Gmails' : 'ಬಳಕೆದಾರರ ವಿವರಗಳು ಮತ್ತು ನಿರ್ಬಂಧಿಸುವ ವ್ಯವಸ್ಥೆ'}</span>
+                </h2>
+                <p className="text-[11px] sm:text-xs text-slate-500 font-medium mt-0.5">
+                  {language === 'en'
+                    ? 'Block nuisance customers by Gmail/phone to prevent spam orders. Blocked customers can still browse, but cannot order.'
+                    : 'ಸ್ಪ್ಯಾಮ್ ಆರ್ಡರ್‌ಗಳನ್ನು ತಡೆಯಲು ಗ್ರಾಹಕರನ್ನು ನಿರ್ಬಂಧಿಸಿ ಅಥವಾ ಅನುಮೋದಿಸಿ.'}
+                </p>
+              </div>
+
+              {/* Sub-tab pills */}
+              <div className="flex items-center gap-1 p-1 bg-slate-100/90 rounded-xl shrink-0 overflow-x-auto no-scrollbar max-w-full w-full md:w-auto">
+                <button
+                  onClick={() => setUserFilterTab('all')}
+                  className={`px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    userFilterTab === 'all'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  All ({mergedUsersList.length})
+                </button>
+                <button
+                  onClick={() => setUserFilterTab('active')}
+                  className={`px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    userFilterTab === 'active'
+                      ? 'bg-emerald-600 text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Active ({mergedUsersList.length - blockedUsersCount})
+                </button>
+                <button
+                  onClick={() => setUserFilterTab('blocked')}
+                  className={`px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                    userFilterTab === 'blocked'
+                      ? 'bg-rose-600 text-white shadow-2xs'
+                      : 'text-rose-700 hover:text-rose-900'
+                  }`}
+                >
+                  <span>Blocked</span>
+                  <span className="px-1.5 py-0.2 rounded-full text-[9px] sm:text-[10px] bg-white/20 font-mono">{blockedUsersCount}</span>
+                </button>
+                <button
+                  onClick={() => setUserFilterTab('requests')}
+                  className={`px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                    userFilterTab === 'requests'
+                      ? 'bg-amber-600 text-white shadow-2xs'
+                      : 'text-amber-700 hover:text-amber-900'
+                  }`}
+                >
+                  <span>Requests</span>
+                  {pendingRequestsCount > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full text-[9px] sm:text-[10px] bg-rose-600 text-white font-mono animate-pulse">{pendingRequestsCount}</span>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {userFilterTab !== 'requests' && (
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3.5 top-2.5 sm:top-3" />
+                <input
+                  type="text"
+                  value={userSearchQuery}
+                  onChange={(e) => setUserSearchQuery(e.target.value)}
+                  placeholder={language === 'en' ? "Search users by Gmail, name, phone, restaurant..." : "ಬಳಕೆದಾರರ ಹೆಸರು, ಫೋನ್, ಇಮೇಲ್ ಮೂಲಕ ಹುಡುಕಿ..."}
+                  className="w-full pl-9 sm:pl-10 pr-4 py-2 sm:py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:bg-white focus:border-blue-500 outline-none transition-all placeholder:text-slate-400"
+                />
+                {userSearchQuery && (
+                  <button
+                    onClick={() => setUserSearchQuery('')}
+                    className="absolute right-3 top-2 text-[11px] font-extrabold text-slate-400 hover:text-slate-600"
+                  >
+                    ✕ Clear
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* MAIN VIEW: If Unblock Requests Sub-tab is selected */}
+          {userFilterTab === 'requests' ? (
+            <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-100 shadow-sm overflow-hidden space-y-4">
+              <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-slate-50/50">
+                <div>
+                  <h3 className="font-extrabold text-sm sm:text-base text-slate-900 flex items-center gap-2">
+                    <Mail className="w-4 h-4 sm:w-5 sm:h-5 text-amber-600 shrink-0" />
+                    Customer Unblock Access Requests
+                  </h3>
+                  <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5">
+                    Review and grant or decline ordering permission for blocked customers.
+                  </p>
+                </div>
+                <button
+                  onClick={() => setUnblockRequests(getLocalUnblockRequests())}
+                  className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold transition-all flex items-center gap-1.5 shadow-2xs"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Refresh Queue</span>
+                </button>
+              </div>
+
+              {/* Mobile View for Requests */}
+              <div className="block lg:hidden divide-y divide-slate-100 p-2 sm:p-3 space-y-3">
+                {unblockRequests.map((req, rIdx) => (
+                  <div key={`req-m-${req.id || rIdx}-${rIdx}`} className="p-3.5 bg-slate-50/60 rounded-2xl border border-slate-200/80 space-y-2.5">
+                    <div className="flex justify-between items-start gap-2">
+                      <div>
+                        <p className="font-black text-slate-900 text-xs sm:text-sm">{req.user_name || 'Customer'}</p>
+                        <p className="font-mono text-slate-500 text-[11px]">{req.user_email || 'N/A'}</p>
+                      </div>
+                      <div>
+                        {req.status === 'pending' && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-extrabold text-[10px] uppercase border border-amber-200">
+                            ⏳ Pending
+                          </span>
+                        )}
+                        {req.status === 'approved' && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-extrabold text-[10px] uppercase border border-emerald-200">
+                            ✅ Approved
+                          </span>
+                        )}
+                        {req.status === 'rejected' && (
+                          <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-extrabold text-[10px] uppercase border border-rose-200">
+                            ❌ Declined
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {req.user_phone && req.user_phone !== 'N/A' && (
+                      <p className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                        <Phone className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                        <a href={`tel:${req.user_phone}`} className="hover:underline">{req.user_phone}</a>
+                      </p>
+                    )}
+
+                    <div className="p-2.5 bg-amber-50/90 border border-amber-200/70 rounded-xl text-xs text-amber-950 font-medium">
+                      "{req.reason || 'I request to unblock my account. I will place genuine orders.'}"
+                    </div>
+
+                    <div className="flex items-center justify-between pt-1 text-[10px] text-slate-400">
+                      <span>{formatTime(req.created_at)}</span>
+                      {req.status === 'pending' && (
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => handleApproveRequest(req)}
+                            className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-extrabold text-xs shadow-xs transition-all flex items-center gap-1 cursor-pointer active:scale-95"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Approve & Unblock</span>
+                          </button>
+                          <button
+                            onClick={() => setReviewRequestModal(req)}
+                            className="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-700 font-extrabold text-xs border border-rose-200 transition-all flex items-center gap-1 cursor-pointer active:scale-95"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            <span>Reject</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+
+                {unblockRequests.length === 0 && (
+                  <div className="p-8 text-center text-slate-400 text-xs font-medium">
+                    No customer unblock requests in queue.
+                  </div>
                 )}
               </div>
 
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="text-sm font-black text-slate-900">
-                    {!isOnline 
-                      ? (language === 'en' ? 'Offline Storage Mode' : 'ಆಫ್‌ಲೈನ್ ಶೇಖರಣಾ ಮೋಡ್')
-                      : pendingOfflineCount > 0 
-                        ? (language === 'en' ? 'Cloud Synchronization Pending' : 'ಕ್ಲೌಡ್ ಸಿಂಕ್ ಬಾಕಿ ಇದೆ')
-                        : (language === 'en' ? 'Cloud & Local Storage Synchronized' : 'ಕ್ಲೌಡ್ ಮತ್ತು ಸ್ಥಳೀಯ ಡೇಟಾ ಸಿಂಕ್ ಆಗಿದೆ')}
-                  </h3>
-                  
-                  {/* Status Badge */}
-                  <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${
-                    !isOnline
-                      ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                      : pendingOfflineCount > 0
-                        ? 'bg-sky-100 text-sky-800 border border-sky-200 animate-pulse'
-                        : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                  }`}>
-                    <span className={`w-1.5 h-1.5 rounded-full ${
-                      !isOnline ? 'bg-amber-500' : pendingOfflineCount > 0 ? 'bg-sky-500' : 'bg-emerald-500'
-                    }`} />
-                    {!isOnline 
-                      ? (language === 'en' ? 'Offline' : 'ಆಫ್‌ಲೈನ್')
-                      : pendingOfflineCount > 0 
-                        ? (language === 'en' ? `${pendingOfflineCount} Pending` : `${pendingOfflineCount} ಬಾಕಿ`)
-                        : (language === 'en' ? '100% In Sync' : 'ಸಿಂಕ್ ಆಗಿದೆ')}
-                  </span>
-                </div>
+              {/* Desktop Table View for Requests */}
+              <div className="hidden lg:block overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-100 text-[10px] font-black text-slate-400 uppercase tracking-wider bg-slate-50/50">
+                      <th className="px-5 py-3.5">Customer / Gmail</th>
+                      <th className="px-5 py-3.5">Contact Phone</th>
+                      <th className="px-5 py-3.5">Customer Explanation / Reason</th>
+                      <th className="px-5 py-3.5">Requested On</th>
+                      <th className="px-5 py-3.5">Status</th>
+                      <th className="px-5 py-3.5 text-right">Admin Decision</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs font-medium text-slate-700">
+                    {unblockRequests.map((req, rIdx) => (
+                      <tr key={`req-d-${req.id || rIdx}-${rIdx}`} className="hover:bg-slate-50/60 transition-colors">
+                        <td className="px-5 py-3.5">
+                          <div className="space-y-0.5">
+                            <p className="font-extrabold text-slate-900 text-xs">{req.user_name || 'Customer'}</p>
+                            <p className="font-mono text-slate-500 text-[11px] flex items-center gap-1">
+                              <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              {req.user_email || 'N/A'}
+                            </p>
+                          </div>
+                        </td>
 
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {!isOnline 
-                    ? (language === 'en' 
-                        ? 'All new order creations, modifications, and user records are safely stored in local IndexedDB. Automatic push will trigger once online.' 
-                        : 'ಎಲ್ಲಾ ಹೊಸ ಆರ್ಡರ್‌ಗಳು ಸ್ಥಳೀಯ IndexedDB ಯಲ್ಲಿ ಸುರಕ್ಷಿತವಾಗಿವೆ.')
-                    : pendingOfflineCount > 0 
-                      ? (language === 'en' 
-                          ? `${pendingOfflineCount} offline order(s) require pushing to Firebase Firestore.` 
-                          : `${pendingOfflineCount} ಆಫ್‌ಲೈನ್ ಆರ್ಡರ್‌ಗಳನ್ನು ಕ್ಲೌಡ್‌ಗೆ ಅಪ್‌ಲೋಡ್ ಮಾಡಬೇಕಾಗಿದೆ.`)
-                      : (language === 'en' 
-                          ? `Local IndexedDB and Cloud Firestore are 100% synchronized. Verified at ${lastSyncTime}.` 
-                          : `ಸ್ಥಳೀಯ ಮತ್ತು ಕ್ಲೌಡ್ ದಾಖಲೆಗಳು ಸಂಪೂರ್ಣವಾಗಿ ಸಿಂಕ್ ಆಗಿವೆ. ಸಮಯ: ${lastSyncTime}.`)}
-                </p>
-              </div>
-            </div>
+                        <td className="px-5 py-3.5">
+                          <p className="font-bold text-slate-800 flex items-center gap-1.5 text-xs">
+                            <Phone className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                            {req.user_phone || 'N/A'}
+                          </p>
+                        </td>
 
-            {/* Actions & Metrics */}
-            <div className="flex items-center gap-2 sm:gap-3 self-end md:self-auto shrink-0">
-              <div className="hidden sm:flex items-center gap-3 px-3 py-1.5 bg-slate-50 rounded-2xl border border-slate-200/60 text-[11px] font-bold text-slate-600">
-                <span className="flex items-center gap-1 text-slate-700">
-                  <Database className="w-3.5 h-3.5 text-blue-600" />
-                  {orders.length} Records
-                </span>
-                <span className="text-slate-300">|</span>
-                <span className={`flex items-center gap-1 ${pendingOfflineCount > 0 ? 'text-amber-600 font-extrabold' : 'text-emerald-600'}`}>
-                  {pendingOfflineCount > 0 ? `${pendingOfflineCount} Unsynced` : 'All Synced'}
-                </span>
-              </div>
+                        <td className="px-5 py-3.5 max-w-md">
+                          <div className="p-2.5 bg-amber-50/70 border border-amber-200/60 rounded-xl text-xs text-amber-950 font-medium">
+                            "{req.reason || 'I kindly request to unblock my account. I will make genuine orders.'}"
+                          </div>
+                          {req.admin_notes && (
+                            <p className="text-[10px] text-slate-400 font-bold mt-1">
+                              Admin Note: <span className="text-slate-600">{req.admin_notes}</span>
+                            </p>
+                          )}
+                        </td>
 
-              <button
-                onClick={handleForceSync}
-                disabled={isSyncing || !isOnline}
-                className={`px-4 py-2 rounded-2xl text-xs font-black flex items-center gap-2 transition-all cursor-pointer shadow-xs active:scale-95 ${
-                  !isOnline
-                    ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
-                    : pendingOfflineCount > 0
-                      ? 'bg-sky-600 hover:bg-sky-700 text-white shadow-sky-600/20'
-                      : 'bg-slate-900 hover:bg-slate-800 text-white'
-                }`}
-                title="Force verify and sync local IndexedDB with Firestore"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-                <span>
-                  {isSyncing 
-                    ? (language === 'en' ? 'Syncing...' : 'ಸಿಂಕ್ ಆಗುತ್ತಿದೆ...') 
-                    : pendingOfflineCount > 0 
-                      ? (language === 'en' ? `Sync Now (${pendingOfflineCount})` : `ಈಗ ಸಿಂಕ್ ಮಾಡಿ (${pendingOfflineCount})`)
-                      : (language === 'en' ? 'Verify Sync' : 'ಸಿಂಕ್ ಪರಿಶೀಲಿಸಿ')}
-                </span>
-              </button>
-            </div>
-          </div>
-        );
-      })()}
+                        <td className="px-5 py-3.5 text-slate-500 text-[11px]">
+                          {formatTime(req.created_at)}
+                        </td>
 
-      {activeTab === 'users' ? (
-        <div className="space-y-8 animate-fade-in">
-          {/* Top User Metrics */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm flex items-center gap-4">
-              <div className="w-12 h-12 bg-emerald-50 rounded-2xl flex items-center justify-center shrink-0">
-                <Users className="w-6 h-6 text-emerald-600" />
-              </div>
-              <div>
-                <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Total Customer Accounts</p>
-                <p className="text-2xl font-black text-slate-900">{mergedUsersList.length}</p>
-              </div>
-            </div>
+                        <td className="px-5 py-3.5">
+                          {req.status === 'pending' && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-black text-[10px] uppercase tracking-wider border border-amber-200">
+                              ⏳ Pending
+                            </span>
+                          )}
+                          {req.status === 'approved' && (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black text-[10px] uppercase tracking-wider border border-emerald-200">
+                              ✅ Approved
+                            </span>
+                          )}
+                          {req.status === 'rejected' && (
+                            <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-black text-[10px] uppercase tracking-wider border border-rose-200">
+                              ❌ Declined
+                            </span>
+                          )}
+                        </td>
 
-            <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm flex items-center gap-4">
-              <div className="w-12 h-12 bg-blue-50 rounded-2xl flex items-center justify-center shrink-0">
-                <Building2 className="w-6 h-6 text-blue-600" />
-              </div>
-              <div>
-                <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Restaurants / Businesses</p>
-                <p className="text-2xl font-black text-slate-900">
-                  {mergedUsersList.filter(u => u.restaurant_name && u.restaurant_name !== 'Individual / Guest').length}
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm flex items-center gap-4">
-              <div className="w-12 h-12 bg-purple-50 rounded-2xl flex items-center justify-center shrink-0">
-                <ShoppingBag className="w-6 h-6 text-purple-600" />
-              </div>
-              <div>
-                <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Active Buyers</p>
-                <p className="text-2xl font-black text-slate-900">
-                  {mergedUsersList.filter(u => getUserOrderCount(u) > 0).length}
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm flex items-center gap-4">
-              <div className="w-12 h-12 bg-rose-50 rounded-2xl flex items-center justify-center shrink-0">
-                <ShieldAlert className="w-6 h-6 text-rose-600" />
-              </div>
-              <div>
-                <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Admin Accounts</p>
-                <p className="text-2xl font-black text-slate-900">
-                  {mergedUsersList.filter(u => u.role === 'admin').length}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* User Directory Control Bar */}
-          <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm space-y-4">
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-              <div>
-                <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
-                  <Users className="w-5 h-5 text-blue-600" />
-                  {language === 'en' ? 'Customer Accounts & User Details Directory' : 'ಬಳಕೆದಾರರ ವಿವರಗಳ ಡೈರೆಕ್ಟರಿ'}
-                </h2>
-                <p className="text-xs text-slate-500 font-medium mt-0.5">
-                  Complete listing of registered customers, business profiles, contact numbers, and delivery addresses
-                </p>
-              </div>
-              <div className="text-xs font-bold text-slate-500 bg-slate-50 px-3 py-1.5 rounded-full border border-slate-100">
-                Showing {filteredUsers.length} of {mergedUsersList.length} Accounts
-              </div>
-            </div>
-
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-4 top-3.5" />
-              <input
-                type="text"
-                value={userSearchQuery}
-                onChange={(e) => setUserSearchQuery(e.target.value)}
-                placeholder={language === 'en' ? "Search users by name, phone, email, restaurant, address or pincode..." : "ಬಳಕೆದಾರರ ಹೆಸರು, ಫೋನ್, ಇಮೇಲ್ ಮೂಲಕ ಹುಡುಕಿ..."}
-                className="w-full pl-11 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-xs font-bold text-slate-800 focus:bg-white focus:border-blue-500 outline-none transition-all placeholder:text-slate-400"
-              />
-              {userSearchQuery && (
-                <button
-                  onClick={() => setUserSearchQuery('')}
-                  className="absolute right-4 top-3 text-xs font-extrabold text-slate-400 hover:text-slate-600"
-                >
-                  ✕ Clear
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* User Details Table */}
-          <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-100 text-[11px] font-black text-slate-400 uppercase tracking-wider bg-slate-50/50">
-                    <th className="px-6 py-4">Customer Details</th>
-                    <th className="px-6 py-4">Business / Restaurant</th>
-                    <th className="px-6 py-4">Contact Info</th>
-                    <th className="px-6 py-4">Delivery Address</th>
-                    <th className="px-6 py-4">Orders Placed</th>
-                    <th className="px-6 py-4">Account Source</th>
-                    <th className="px-6 py-4">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-xs font-medium text-slate-700">
-                  {filteredUsers.map((u, idx) => {
-                    const isExpanded = expandedUserId === u.id;
-                    const orderCount = getUserOrderCount(u);
-
-                    return (
-                      <Fragment key={u.id || idx}>
-                        <tr className="hover:bg-slate-50/60 transition-colors">
-                          <td className="px-6 py-4">
-                            <div className="flex items-center gap-3">
-                              <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white font-black text-sm flex items-center justify-center shrink-0 shadow-xs">
-                                {u.name ? u.name.charAt(0).toUpperCase() : 'U'}
-                              </div>
-                              <div>
-                                <p className="font-extrabold text-slate-900 text-sm flex items-center gap-2">
-                                  {u.name}
-                                  {u.role === 'admin' && (
-                                    <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 text-[9px] font-black uppercase border border-rose-100">
-                                      Admin
-                                    </span>
-                                  )}
-                                </p>
-                                <p className="text-[10px] text-slate-400 font-medium mt-0.5">Registered: {formatTime(u.created_at)}</p>
-                              </div>
+                        <td className="px-5 py-3.5 text-right">
+                          {req.status === 'pending' ? (
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                onClick={() => handleApproveRequest(req)}
+                                className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-xs transition-all flex items-center gap-1 cursor-pointer"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>Approve & Unblock</span>
+                              </button>
+                              <button
+                                onClick={() => setReviewRequestModal(req)}
+                                className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-extrabold text-xs border border-rose-200 transition-all flex items-center gap-1 cursor-pointer"
+                              >
+                                <XCircle className="w-3.5 h-3.5" />
+                                <span>Reject</span>
+                              </button>
                             </div>
-                          </td>
+                          ) : (
+                            <span className="text-slate-400 font-bold text-[11px]">Completed</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
 
-                          <td className="px-6 py-4">
-                            <p className="font-extrabold text-slate-900">{u.restaurant_name}</p>
-                          </td>
+                    {unblockRequests.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="px-6 py-12 text-center text-slate-400 font-medium">
+                          No customer unblock requests in queue.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : (
+            /* User Details & Gmail Accounts: Responsive Mobile Cards + Desktop Table */
+            <div className="space-y-3">
+              {/* MOBILE FIRST CARDS VIEW (Visible on mobile/tablet) */}
+              <div className="block lg:hidden space-y-2.5">
+                {filteredUsers.map((u, idx) => {
+                  const isExpanded = expandedUserId === u.id;
+                  const orderCount = getUserOrderCount(u);
+                  const isBlocked = u.is_blocked;
 
-                          <td className="px-6 py-4 space-y-1">
-                            <p className="font-bold text-slate-800 flex items-center gap-1.5">
+                  return (
+                    <div 
+                      key={`user-card-${u.id || idx}-${idx}`} 
+                      className={`p-3.5 rounded-2xl border transition-all shadow-2xs space-y-2.5 ${
+                        isBlocked 
+                          ? 'bg-rose-50/40 border-rose-200/90' 
+                          : 'bg-white border-slate-200/80 hover:border-slate-300'
+                      }`}
+                    >
+                      {/* Top Row: User Avatar, Name, Admin Badge, Ordering Status Pill */}
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className={`w-8 h-8 rounded-xl text-white font-black text-xs flex items-center justify-center shrink-0 shadow-2xs ${
+                            isBlocked 
+                              ? 'bg-rose-600' 
+                              : 'bg-gradient-to-tr from-blue-600 to-indigo-600'
+                          }`}>
+                            {u.name ? u.name.charAt(0).toUpperCase() : 'U'}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <h4 className="font-extrabold text-slate-900 text-xs sm:text-sm truncate">
+                                {u.name || 'Anonymous User'}
+                              </h4>
+                              {u.role === 'admin' && (
+                                <span className="px-1.5 py-0.2 rounded-md bg-rose-100 text-rose-700 text-[9px] font-black uppercase">
+                                  Admin
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[10px] text-slate-500 font-semibold truncate">
+                              {u.restaurant_name || 'Individual / Guest'}
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Status & Order Pill */}
+                        <div className="flex flex-col items-end gap-1 shrink-0">
+                          {isBlocked ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-black text-[10px] border border-rose-200">
+                              <Ban className="w-2.5 h-2.5 text-rose-600" />
+                              <span>Blocked</span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold text-[10px] border border-emerald-200">
+                              <UserCheck className="w-2.5 h-2.5 text-emerald-600" />
+                              <span>Active</span>
+                            </span>
+                          )}
+
+                          <span className={`text-[10px] font-bold px-2 py-0.2 rounded-md ${
+                            orderCount > 0 ? 'bg-blue-50 text-blue-700 font-extrabold' : 'bg-slate-100 text-slate-500'
+                          }`}>
+                            {orderCount} {orderCount === 1 ? 'Order' : 'Orders'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Contact & Location Details */}
+                      <div className="bg-slate-50/80 p-2.5 rounded-xl border border-slate-100/90 text-[11px] space-y-1">
+                        {u.email && u.email !== 'N/A' && (
+                          <p className="flex items-center gap-1.5 font-mono text-slate-700 truncate">
+                            <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <a href={`mailto:${u.email}`} className="hover:underline hover:text-blue-600 truncate">{u.email}</a>
+                          </p>
+                        )}
+                        {u.phone && u.phone !== 'N/A' && (
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="flex items-center gap-1.5 font-bold text-slate-800">
                               <Phone className="w-3.5 h-3.5 text-blue-500 shrink-0" />
                               <a href={`tel:${u.phone}`} className="hover:underline">{u.phone}</a>
                             </p>
-                            {u.email && u.email !== 'N/A' && (
-                              <p className="text-slate-500 text-[11px] flex items-center gap-1.5">
-                                <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                                <a href={`mailto:${u.email}`} className="hover:underline">{u.email}</a>
-                              </p>
-                            )}
-                          </td>
+                            <a 
+                              href={`https://wa.me/91${u.phone.replace(/[^0-9]/g, '')}`} 
+                              target="_blank" 
+                              rel="noreferrer"
+                              className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md flex items-center gap-1 hover:bg-emerald-100"
+                            >
+                              <span>WhatsApp</span>
+                            </a>
+                          </div>
+                        )}
+                        {u.address_line && u.address_line !== 'N/A' && (
+                          <p className="text-[10px] text-slate-500 flex items-start gap-1 pt-0.5">
+                            <MapPin className="w-3 h-3 text-slate-400 shrink-0 mt-0.5" />
+                            <span className="line-clamp-1">{u.address_line}</span>
+                          </p>
+                        )}
+                      </div>
 
-                          <td className="px-6 py-4 max-w-[220px]">
-                            <p className="text-slate-700 font-medium line-clamp-2">{u.address_line}</p>
-                            {u.pincode && u.pincode !== 'N/A' && (
-                              <p className="text-[10px] text-slate-400 font-bold mt-0.5">PIN: {u.pincode} (Karnataka)</p>
-                            )}
-                          </td>
-
-                          <td className="px-6 py-4">
-                            <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full font-black text-xs ${
-                              orderCount > 0 
-                                ? 'bg-blue-50 text-blue-700 border border-blue-100' 
-                                : 'bg-slate-100 text-slate-500'
-                            }`}>
-                              <ShoppingBag className="w-3.5 h-3.5" />
-                              {orderCount} {orderCount === 1 ? 'Order' : 'Orders'}
-                            </span>
-                          </td>
-
-                          <td className="px-6 py-4">
-                            <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-extrabold text-[10px] uppercase tracking-wider border border-slate-200/60">
-                              {u.source}
-                            </span>
-                          </td>
-
-                          <td className="px-6 py-4">
-                            <div className="flex items-center gap-2">
+                      {/* Direct 1-Tap Action Toolbar (Fully visible on Mobile Screen without horizontal scroll!) */}
+                      <div className="flex items-center justify-between gap-1.5 pt-1">
+                        <div className="flex items-center gap-1.5 flex-1">
+                          {/* Block / Unblock Primary Button */}
+                          {u.role !== 'admin' && (
+                            isBlocked ? (
                               <button
-                                onClick={() => setExpandedUserId(isExpanded ? null : u.id)}
-                                className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
+                                type="button"
+                                onClick={() => handleDirectUnblock(u)}
+                                className="flex-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-xs transition-all flex items-center justify-center gap-1 cursor-pointer active:scale-95"
+                                title="Restore customer ordering access"
                               >
-                                {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                                <span>{isExpanded ? 'Hide' : 'Details'}</span>
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>Unblock Customer</span>
                               </button>
-                              {orderCount > 0 && (
-                                <button
-                                  onClick={() => {
-                                    setOrderSearchQuery(u.phone !== 'N/A' ? u.phone : u.email);
-                                    handleTabChange('orders');
-                                  }}
-                                  className="px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-extrabold transition-all cursor-pointer"
-                                  title="View Orders Placed By User"
-                                >
-                                  View Orders
-                                </button>
-                              )}
-                            </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBlockModalUser(u);
+                                  setBlockReasonInput('Frequent nuisance/fake orders');
+                                }}
+                                className="flex-1 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs shadow-xs transition-all flex items-center justify-center gap-1 cursor-pointer active:scale-95"
+                                title="Block this customer from placing orders"
+                              >
+                                <Ban className="w-3.5 h-3.5" />
+                                <span>Block Customer</span>
+                              </button>
+                            )
+                          )}
+
+                          {/* Orders link if customer has placed orders */}
+                          {orderCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOrderSearchQuery(u.phone !== 'N/A' ? u.phone : u.email);
+                                handleTabChange('orders');
+                              }}
+                              className="px-2.5 py-1.5 rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-bold transition-all shrink-0 cursor-pointer"
+                            >
+                              Orders
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Collapsible Details Button */}
+                        <button
+                          type="button"
+                          onClick={() => setExpandedUserId(isExpanded ? null : u.id)}
+                          className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-all flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                          <span>{isExpanded ? 'Hide' : 'Info'}</span>
+                        </button>
+                      </div>
+
+                      {/* Expanded Mobile Info Drawer */}
+                      {isExpanded && (
+                        <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/60 space-y-2 text-[11px] text-slate-700 animate-fade-in">
+                          <div className="flex justify-between items-center border-b border-slate-200/60 pb-1.5">
+                            <span className="font-extrabold text-slate-900">Registration Details</span>
+                            <span className="font-mono text-[10px] text-slate-400">ID: {u.id?.substring(0, 12)}...</span>
+                          </div>
+                          <div className="space-y-1">
+                            <p><strong className="text-slate-500">Registered On:</strong> {formatTime(u.created_at)}</p>
+                            <p><strong className="text-slate-500">Source:</strong> <span className="uppercase font-bold">{u.source || 'Direct'}</span></p>
+                            <p><strong className="text-slate-500">Alert Channel:</strong> <span className="font-bold text-blue-600 uppercase">{u.preferred_notification_channel || 'email'}</span></p>
+                            <p><strong className="text-slate-500">Pincode:</strong> {u.pincode || 'N/A'} (Karnataka)</p>
+                            {u.captured_password && (
+                              <p><strong className="text-slate-500">Captured Password:</strong> <span className="font-mono bg-rose-100 text-rose-800 px-1.5 py-0.5 rounded font-bold">{u.captured_password}</span></p>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+
+                {filteredUsers.length === 0 && (
+                  <div className="p-8 bg-white rounded-2xl border border-slate-100 text-center text-slate-400 text-xs font-medium">
+                    {userSearchQuery ? `No customer details found matching "${userSearchQuery}"` : 'No customer user accounts in this category.'}
+                  </div>
+                )}
+              </div>
+
+              {/* DESKTOP VIEW TABLE (Visible only on Large screens) */}
+              <div className="hidden lg:block bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-100 text-[10px] font-black text-slate-400 uppercase tracking-wider bg-slate-50/50">
+                        <th className="px-5 py-3.5">Customer Details & Gmail</th>
+                        <th className="px-5 py-3.5">Business / Restaurant</th>
+                        <th className="px-5 py-3.5">Contact Info</th>
+                        <th className="px-5 py-3.5">Ordering Status</th>
+                        <th className="px-5 py-3.5">Orders Placed</th>
+                        <th className="px-5 py-3.5">Account Source</th>
+                        <th className="px-5 py-3.5 text-right">Block / Access Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-xs font-medium text-slate-700">
+                      {filteredUsers.map((u, idx) => {
+                        const isExpanded = expandedUserId === u.id;
+                        const orderCount = getUserOrderCount(u);
+                        const isBlocked = u.is_blocked;
+
+                        return (
+                          <Fragment key={`user-row-${u.id || idx}-${idx}`}>
+                            <tr className={`hover:bg-slate-50/60 transition-colors ${isBlocked ? 'bg-rose-50/20' : ''}`}>
+                              <td className="px-5 py-3.5">
+                                <div className="flex items-center gap-3">
+                                  <div className={`w-9 h-9 rounded-xl text-white font-black text-xs flex items-center justify-center shrink-0 shadow-2xs ${
+                                    isBlocked 
+                                      ? 'bg-rose-600' 
+                                      : 'bg-gradient-to-tr from-blue-600 to-indigo-600'
+                                  }`}>
+                                    {u.name ? u.name.charAt(0).toUpperCase() : 'U'}
+                                  </div>
+                                  <div>
+                                    <p className="font-extrabold text-slate-900 text-xs flex items-center gap-1.5">
+                                      {u.name}
+                                      {u.role === 'admin' && (
+                                        <span className="px-1.5 py-0.2 rounded-md bg-rose-50 text-rose-700 text-[9px] font-black uppercase border border-rose-100">
+                                          Admin
+                                        </span>
+                                      )}
+                                    </p>
+                                    {u.email && u.email !== 'N/A' && (
+                                      <p className="text-[11px] text-slate-500 font-mono mt-0.5">{u.email}</p>
+                                    )}
+                                    <p className="text-[10px] text-slate-400 font-medium">Registered: {formatTime(u.created_at)}</p>
+                                  </div>
+                                </div>
+                              </td>
+
+                              <td className="px-5 py-3.5">
+                                <p className="font-extrabold text-slate-900 text-xs">{u.restaurant_name}</p>
+                                {u.address_line && u.address_line !== 'N/A' && (
+                                  <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">{u.address_line}</p>
+                                )}
+                              </td>
+
+                              <td className="px-5 py-3.5 space-y-1">
+                                <p className="font-bold text-slate-800 flex items-center gap-1.5 text-xs">
+                                  <Phone className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                                  <a href={`tel:${u.phone}`} className="hover:underline">{u.phone}</a>
+                                </p>
+                                {u.email && u.email !== 'N/A' && (
+                                  <p className="text-slate-500 text-[11px] flex items-center gap-1.5">
+                                    <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                    <a href={`mailto:${u.email}`} className="hover:underline">{u.email}</a>
+                                  </p>
+                                )}
+                              </td>
+
+                              <td className="px-5 py-3.5">
+                                {isBlocked ? (
+                                  <div className="space-y-0.5">
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 font-black text-[10px] border border-rose-200">
+                                      <Ban className="w-3 h-3 text-rose-600" />
+                                      <span>Blocked</span>
+                                    </span>
+                                    <p className="text-[10px] text-rose-600 font-semibold">Cannot checkout</p>
+                                  </div>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold text-[10px] border border-emerald-200">
+                                    <UserCheck className="w-3 h-3 text-emerald-600" />
+                                    <span>Active & Allowed</span>
+                                  </span>
+                                )}
+                              </td>
+
+                              <td className="px-5 py-3.5">
+                                <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-black text-xs ${
+                                  orderCount > 0 
+                                    ? 'bg-blue-50 text-blue-700 border border-blue-100' 
+                                    : 'bg-slate-100 text-slate-500'
+                                }`}>
+                                  <ShoppingBag className="w-3.5 h-3.5" />
+                                  {orderCount} {orderCount === 1 ? 'Order' : 'Orders'}
+                                </span>
+                              </td>
+
+                              <td className="px-5 py-3.5">
+                                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-extrabold text-[10px] uppercase tracking-wider border border-slate-200/60">
+                                  {u.source}
+                                </span>
+                              </td>
+
+                              <td className="px-5 py-3.5 text-right">
+                                <div className="flex items-center justify-end gap-1.5">
+                                  {/* Direct Block / Unblock Action Button */}
+                                  {u.role !== 'admin' && (
+                                    isBlocked ? (
+                                      <button
+                                        onClick={() => handleDirectUnblock(u)}
+                                        className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-xs transition-all flex items-center gap-1 cursor-pointer active:scale-95"
+                                        title="Restore customer's ability to place orders"
+                                      >
+                                        <CheckCircle2 className="w-3.5 h-3.5" />
+                                        <span>Unblock</span>
+                                      </button>
+                                    ) : (
+                                      <button
+                                        onClick={() => {
+                                          setBlockModalUser(u);
+                                          setBlockReasonInput('Frequent nuisance/fake orders');
+                                        }}
+                                        className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-extrabold text-xs border border-rose-200 shadow-2xs transition-all flex items-center gap-1 cursor-pointer active:scale-95"
+                                        title="Block this Gmail/customer from placing orders"
+                                      >
+                                        <Ban className="w-3.5 h-3.5 text-rose-600" />
+                                        <span>Block</span>
+                                      </button>
+                                    )
+                                  )}
+
+                                  <button
+                                    onClick={() => setExpandedUserId(isExpanded ? null : u.id)}
+                                    className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
+                                  >
+                                    {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                                    <span>{isExpanded ? 'Hide' : 'Details'}</span>
+                                  </button>
+                                  {orderCount > 0 && (
+                                    <button
+                                      onClick={() => {
+                                        setOrderSearchQuery(u.phone !== 'N/A' ? u.phone : u.email);
+                                        handleTabChange('orders');
+                                      }}
+                                      className="px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-extrabold transition-all cursor-pointer"
+                                      title="View Orders Placed By User"
+                                    >
+                                      Orders
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+
+                            {/* Expanded User Drawer */}
+                            {isExpanded && (
+                              <tr className="bg-slate-50/50">
+                                <td colSpan={7} className="p-4 sm:p-6 border-t border-b border-slate-100">
+                                  <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-100 shadow-xs space-y-4 text-xs">
+                                    <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+                                      <h3 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
+                                        <UserCheck className="w-4 h-4 text-emerald-600" />
+                                        Full Customer Profile & Security Status: {u.name}
+                                      </h3>
+                                      <span className="text-slate-400 font-mono text-[11px]">ID: {u.id}</span>
+                                    </div>
+
+                                    <div className="grid md:grid-cols-3 gap-4">
+                                      <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 space-y-1.5">
+                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider border-b border-slate-200/60 pb-1">Personal & Business</p>
+                                        <p><strong className="text-slate-500">Full Name:</strong> {u.name}</p>
+                                        <p><strong className="text-slate-500">Business/Restaurant:</strong> {u.restaurant_name}</p>
+                                        <p><strong className="text-slate-500">Role:</strong> <span className="uppercase font-bold">{u.role}</span></p>
+                                        <p><strong className="text-slate-500">Registered On:</strong> {formatTime(u.created_at)}</p>
+                                      </div>
+
+                                      <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 space-y-1.5">
+                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider border-b border-slate-200/60 pb-1">Communication & Address</p>
+                                        <p><strong className="text-slate-500">Phone:</strong> {u.phone}</p>
+                                        <p><strong className="text-slate-500">Gmail / Email:</strong> {u.email}</p>
+                                        <p><strong className="text-slate-500">Delivery Address:</strong> {u.address_line}</p>
+                                        <p><strong className="text-slate-500">Pincode:</strong> {u.pincode} (Karnataka)</p>
+                                      </div>
+
+                                      <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 space-y-1.5">
+                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider border-b border-slate-200/60 pb-1">Ordering Access & Status</p>
+                                        <p>
+                                          <strong className="text-slate-500">Order Permission:</strong>{' '}
+                                          {isBlocked ? (
+                                            <span className="font-extrabold text-rose-600 bg-rose-50 px-2 py-0.5 rounded">BLOCKED (Cannot order)</span>
+                                          ) : (
+                                            <span className="font-extrabold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">ACTIVE (Can order)</span>
+                                          )}
+                                        </p>
+                                        <p><strong className="text-slate-500">Alert Channel:</strong> <span className="font-bold text-blue-600 uppercase">{u.preferred_notification_channel || 'email'}</span></p>
+                                        <p><strong className="text-slate-500">Telegram Chat ID:</strong> {u.telegram_chat_id || 'Not Linked'}</p>
+                                        {u.captured_password && (
+                                          <p><strong className="text-slate-500">Captured Password:</strong> <span className="font-mono bg-rose-50 text-rose-700 px-1.5 py-0.5 rounded font-bold">{u.captured_password}</span></p>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        );
+                      })}
+
+                      {filteredUsers.length === 0 && (
+                        <tr>
+                          <td colSpan={7} className="px-6 py-12 text-center text-slate-400 font-medium">
+                            {userSearchQuery ? `No customer details found matching "${userSearchQuery}"` : 'No customer user accounts in this category.'}
                           </td>
                         </tr>
-
-                        {/* Expanded User Drawer */}
-                        {isExpanded && (
-                          <tr className="bg-slate-50/50">
-                            <td colSpan={7} className="p-6 border-t border-b border-slate-100">
-                              <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-xs space-y-4 text-xs">
-                                <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-                                  <h3 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
-                                    <UserCheck className="w-4 h-4 text-emerald-600" />
-                                    Full Customer Profile & Details: {u.name}
-                                  </h3>
-                                  <span className="text-slate-400 font-mono text-[11px]">ID: {u.id}</span>
-                                </div>
-
-                                <div className="grid md:grid-cols-3 gap-4">
-                                  <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 space-y-1.5">
-                                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider border-b border-slate-200/60 pb-1">Personal & Business</p>
-                                    <p><strong className="text-slate-500">Full Name:</strong> {u.name}</p>
-                                    <p><strong className="text-slate-500">Business/Restaurant:</strong> {u.restaurant_name}</p>
-                                    <p><strong className="text-slate-500">Role:</strong> <span className="uppercase font-bold">{u.role}</span></p>
-                                    <p><strong className="text-slate-500">Registered On:</strong> {formatTime(u.created_at)}</p>
-                                  </div>
-
-                                  <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 space-y-1.5">
-                                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider border-b border-slate-200/60 pb-1">Communication & Address</p>
-                                    <p><strong className="text-slate-500">Phone:</strong> {u.phone}</p>
-                                    <p><strong className="text-slate-500">Email:</strong> {u.email}</p>
-                                    <p><strong className="text-slate-500">Delivery Address:</strong> {u.address_line}</p>
-                                    <p><strong className="text-slate-500">Pincode:</strong> {u.pincode} (Karnataka)</p>
-                                  </div>
-
-                                  <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 space-y-1.5">
-                                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider border-b border-slate-200/60 pb-1">Preferences & Credentials</p>
-                                    <p><strong className="text-slate-500">Alert Channel:</strong> <span className="font-bold text-blue-600 uppercase">{u.preferred_notification_channel || 'email'}</span></p>
-                                    <p><strong className="text-slate-500">Telegram Chat ID:</strong> {u.telegram_chat_id || 'Not Linked'}</p>
-                                    {u.captured_password && (
-                                      <p><strong className="text-slate-500">Captured Password:</strong> <span className="font-mono bg-rose-50 text-rose-700 px-1.5 py-0.5 rounded font-bold">{u.captured_password}</span></p>
-                                    )}
-                                  </div>
-                                </div>
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-                      </Fragment>
-                    );
-                  })}
-
-                  {filteredUsers.length === 0 && (
-                    <tr>
-                      <td colSpan={7} className="px-6 py-12 text-center text-slate-400 font-medium">
-                        {userSearchQuery ? `No customer details found matching "${userSearchQuery}"` : 'No customer user accounts registered.'}
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       ) : activeTab === 'orders' ? (
         <>
-          {/* Metrics */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 sm:gap-6 mb-6 sm:mb-12">
-            <div className="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-100 shadow-sm flex items-center gap-3 sm:gap-4">
-              <div className="w-10 h-10 sm:w-12 sm:h-12 bg-blue-50 rounded-2xl flex items-center justify-center shrink-0">
-                <PackageSearch className="w-5 h-5 sm:w-6 sm:h-6 text-blue-600" />
+          {/* Metrics - 3 Column Dense Grid on Mobile */}
+          <div className="grid grid-cols-3 gap-2 sm:gap-6 mb-4 sm:mb-8">
+            <div className="bg-white p-2.5 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-100 shadow-2xs sm:shadow-sm flex flex-col sm:flex-row items-center sm:items-center gap-1.5 sm:gap-4 text-center sm:text-left">
+              <div className="w-8 h-8 sm:w-12 sm:h-12 bg-blue-50 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0">
+                <PackageSearch className="w-4 h-4 sm:w-6 sm:h-6 text-blue-600" />
               </div>
-              <div>
-                <p className="text-xs sm:text-sm font-medium text-slate-500">{t.activeOrders}</p>
-                <p className="text-xl sm:text-2xl font-black text-slate-900">{activeOrders.length}</p>
-              </div>
-            </div>
-            <div className="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-100 shadow-sm flex items-center gap-3 sm:gap-4">
-              <div className="w-10 h-10 sm:w-12 sm:h-12 bg-purple-50 rounded-2xl flex items-center justify-center shrink-0">
-                <Activity className="w-5 h-5 sm:w-6 sm:h-6 text-purple-600" />
-              </div>
-              <div>
-                <p className="text-xs sm:text-sm font-medium text-slate-500">{t.lifetimeOrders}</p>
-                <p className="text-xl sm:text-2xl font-black text-slate-900">{orders.length}</p>
+              <div className="min-w-0">
+                <p className="text-[10px] sm:text-sm font-medium text-slate-500 truncate">{t.activeOrders}</p>
+                <p className="text-base sm:text-2xl font-black text-slate-900">{activeOrders.length}</p>
               </div>
             </div>
-            <div className="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-100 shadow-sm flex items-center gap-3 sm:gap-4">
-              <div className="w-10 h-10 sm:w-12 sm:h-12 bg-green-50 rounded-2xl flex items-center justify-center shrink-0">
-                <Users className="w-5 h-5 sm:w-6 sm:h-6 text-green-600" />
+
+            <div className="bg-white p-2.5 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-100 shadow-2xs sm:shadow-sm flex flex-col sm:flex-row items-center sm:items-center gap-1.5 sm:gap-4 text-center sm:text-left">
+              <div className="w-8 h-8 sm:w-12 sm:h-12 bg-purple-50 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0">
+                <Activity className="w-4 h-4 sm:w-6 sm:h-6 text-purple-600" />
               </div>
-              <div>
-                <p className="text-xs sm:text-sm font-medium text-slate-500">{t.sysAdmin}</p>
-                <p className="text-base sm:text-lg font-black text-slate-900 truncate max-w-[150px] sm:max-w-none">{user?.name}</p>
+              <div className="min-w-0">
+                <p className="text-[10px] sm:text-sm font-medium text-slate-500 truncate">{t.lifetimeOrders}</p>
+                <p className="text-base sm:text-2xl font-black text-slate-900">{orders.length}</p>
+              </div>
+            </div>
+
+            <div className="bg-white p-2.5 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-100 shadow-2xs sm:shadow-sm flex flex-col sm:flex-row items-center sm:items-center gap-1.5 sm:gap-4 text-center sm:text-left">
+              <div className="w-8 h-8 sm:w-12 sm:h-12 bg-green-50 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0">
+                <Users className="w-4 h-4 sm:w-6 sm:h-6 text-green-600" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] sm:text-sm font-medium text-slate-500 truncate">{t.sysAdmin}</p>
+                <p className="text-xs sm:text-lg font-black text-slate-900 truncate max-w-[80px] sm:max-w-none">{user?.name || 'Admin'}</p>
               </div>
             </div>
           </div>
@@ -1737,7 +2223,7 @@ export default function AdminDashboard() {
               </div>
             ) : (
               <div className="max-h-[350px] overflow-y-auto space-y-2.5 pr-2">
-                {logs.map((log) => {
+                {logs.map((log, lIdx) => {
                   const isSuccess = log.status === 'success';
                   const isError = log.status === 'error';
                   const dateStr = log.timestamp?.toDate 
@@ -1748,7 +2234,7 @@ export default function AdminDashboard() {
                   
                   return (
                     <div 
-                      key={log.id} 
+                      key={`log-${log.id || lIdx}-${lIdx}`} 
                       className={`p-3.5 rounded-2xl border text-xs transition-all ${
                         isError 
                           ? 'bg-rose-50/40 border-rose-100/60' 
@@ -1787,7 +2273,7 @@ export default function AdminDashboard() {
 
         {/* MOBILE VIEW: Bento-Style Cards (Visible only on mobile/tablet) */}
         <div className="block md:hidden divide-y divide-slate-100">
-          {filteredOrders.map(order => {
+          {filteredOrders.map((order, oIdx) => {
             const isExpanded = expandedOrderId === order.id;
             const labelDetails = (order as any).label_details;
             const statusColor = order.status === 'Delivered' ? 'bg-green-100 text-green-700' :
@@ -1795,7 +2281,7 @@ export default function AdminDashboard() {
                                 'bg-blue-100 text-blue-700';
 
             return (
-              <div key={order.id} className="p-4 space-y-4 hover:bg-slate-50/30 transition-colors">
+              <div key={`order-card-${order.id || oIdx}-${oIdx}`} className="p-4 space-y-4 hover:bg-slate-50/30 transition-colors">
                 {/* Header Row */}
                 <div className="flex justify-between items-start gap-2">
                   <div>
@@ -1958,12 +2444,12 @@ export default function AdminDashboard() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredOrders.map(order => {
+              {filteredOrders.map((order, oIdx) => {
                 const isExpanded = expandedOrderId === order.id;
                 const labelDetails = (order as any).label_details;
                 
                 return (
-                  <Fragment key={order.id}>
+                  <Fragment key={`order-d-${order.id || oIdx}-${oIdx}`}>
                     <tr className="hover:bg-slate-50 transition-colors">
                        <td className="px-6 py-4 font-semibold text-slate-900">
                         <div className="flex items-center gap-2">
@@ -2015,7 +2501,7 @@ export default function AdminDashboard() {
                     
                     {/* Collapsible Details Drawer */}
                     {isExpanded && (
-                      <tr key={`${order.id}-expanded`} className="bg-slate-50/50">
+                      <tr key={`order-d-exp-${order.id || oIdx}-${oIdx}`} className="bg-slate-50/50">
                         <td colSpan={6} className="p-6 border-t border-b border-slate-100">
                           <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-xs space-y-6">
                             <div className="flex flex-wrap justify-between items-center gap-4 border-b border-slate-100 pb-3">
@@ -2235,8 +2721,13 @@ export default function AdminDashboard() {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
               {Array.from(new Map(galleryPhotos.map((p, idx) => [p.id || `photo-${idx}`, p])).values()).map((photo, pIdx) => (
                 <div
-                  key={photo.id ? `admin-gallery-${photo.id}` : `admin-gallery-${pIdx}`}
-                  className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden flex flex-col group hover:shadow-md transition-all"
+                  key={`admin-gallery-${photo.id || pIdx}-${pIdx}`}
+                  onClick={() => {
+                    setPreviewGalleryPhoto(photo);
+                    setGalleryZoomLevel(1);
+                  }}
+                  className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden flex flex-col group hover:shadow-lg hover:border-blue-200 transition-all cursor-pointer"
+                  title={language === 'en' ? 'Click to view full label details' : 'ಪೂರ್ಣ ಲೇಬಲ್ ವಿವರಗಳನ್ನು ವೀಕ್ಷಿಸಲು ಕ್ಲಿಕ್ ಮಾಡಿ'}
                 >
                   <div className="aspect-[16/10] w-full overflow-hidden relative bg-slate-950">
                     <img
@@ -2244,17 +2735,29 @@ export default function AdminDashboard() {
                       alt={photo.title}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
-                    <div className="absolute top-3 right-3 flex items-center gap-1.5">
+                    
+                    {/* Hover Overlay with View Full Label CTA */}
+                    <div className="absolute inset-0 bg-slate-950/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
+                      <span className="bg-white/95 text-slate-900 text-xs font-extrabold px-3.5 py-2 rounded-xl flex items-center gap-1.5 shadow-xl transform translate-y-1 group-hover:translate-y-0 transition-transform">
+                        <Eye className="w-3.5 h-3.5 text-blue-600" />
+                        {language === 'en' ? 'View Full Label' : 'ಪೂರ್ಣ ಲೇಬಲ್ ನೋಡಿ'}
+                      </span>
+                    </div>
+
+                    <div className="absolute top-3 right-3 flex items-center gap-1.5 z-10">
                       <button
-                        onClick={() => setPhotoToDeleteForGallery(photo)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPhotoToDeleteForGallery(photo);
+                        }}
                         className="p-2 rounded-xl bg-red-600/90 hover:bg-red-700 text-white shadow-md transition-all cursor-pointer active:scale-95"
                         title="Delete photo"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                    <div className="absolute bottom-2 left-3">
-                      <span className="text-[10px] font-black uppercase tracking-wider bg-black/60 backdrop-blur-xs text-sky-300 px-2 py-0.5 rounded border border-white/20">
+                    <div className="absolute bottom-2 left-3 z-10">
+                      <span className="text-[10px] font-black uppercase tracking-wider bg-black/70 backdrop-blur-xs text-sky-300 px-2 py-0.5 rounded border border-white/20">
                         {photo.type}
                       </span>
                     </div>
@@ -2262,7 +2765,7 @@ export default function AdminDashboard() {
 
                   <div className="p-4 flex-1 flex flex-col justify-between space-y-2">
                     <div>
-                      <h4 className="font-extrabold text-sm text-slate-900 leading-snug">
+                      <h4 className="font-extrabold text-sm text-slate-900 leading-snug group-hover:text-blue-600 transition-colors">
                         {photo.title}
                       </h4>
                       <p className="text-xs font-semibold text-blue-600 mt-0.5">
@@ -2270,12 +2773,12 @@ export default function AdminDashboard() {
                       </p>
                       {photo.location && (
                         <p className="text-[11px] text-slate-500 flex items-center gap-1 mt-1">
-                          <MapPin className="w-3 h-3 text-rose-500" />
+                          <MapPin className="w-3 h-3 text-rose-500 shrink-0" />
                           <span>{photo.location}</span>
                         </p>
                       )}
                       {photo.description && (
-                        <p className="text-xs text-slate-600 mt-2 bg-slate-50 p-2 rounded-lg border border-slate-100 italic">
+                        <p className="text-xs text-slate-600 mt-2 bg-slate-50 p-2 rounded-lg border border-slate-100 italic line-clamp-2">
                           "{photo.description}"
                         </p>
                       )}
@@ -2288,6 +2791,102 @@ export default function AdminDashboard() {
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+
+          {/* Full Label / High-Res Showcase Lightbox Viewer Modal */}
+          {previewGalleryPhoto && (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/85 backdrop-blur-md animate-fade-in"
+              onClick={() => setPreviewGalleryPhoto(null)}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="relative max-w-4xl w-full max-h-[92vh] bg-slate-900 rounded-3xl overflow-hidden shadow-2xl border border-slate-800 flex flex-col text-white"
+              >
+                {/* Header */}
+                <div className="p-4 sm:p-5 bg-slate-900/95 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap mb-1">
+                      <span className="text-[10.5px] font-black uppercase tracking-wider text-sky-400 bg-sky-950/80 px-2.5 py-0.5 rounded-md border border-sky-800/60">
+                        {previewGalleryPhoto.type}
+                      </span>
+                      <span className="text-xs text-slate-400 font-medium">
+                        {previewGalleryPhoto.bottles}
+                      </span>
+                    </div>
+                    <h3 className="text-base sm:text-xl font-extrabold text-white truncate">
+                      {previewGalleryPhoto.title}
+                    </h3>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      onClick={() => setGalleryZoomLevel(prev => (prev === 1 ? 1.6 : 1))}
+                      className="p-2 sm:px-3 sm:py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+                      title="Toggle zoom"
+                    >
+                      {galleryZoomLevel > 1 ? <ZoomOut className="w-4 h-4 text-amber-400" /> : <ZoomIn className="w-4 h-4 text-sky-400" />}
+                      <span className="hidden sm:inline">{galleryZoomLevel > 1 ? 'Reset Zoom' : 'Zoom In'}</span>
+                    </button>
+                    
+                    <a
+                      href={previewGalleryPhoto.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="p-2 sm:px-3 sm:py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-md"
+                      title="Open full resolution image in new tab"
+                    >
+                      <ExternalLink className="w-4 h-4" />
+                      <span className="hidden sm:inline">Open Full Size</span>
+                    </a>
+
+                    <button
+                      onClick={() => setPreviewGalleryPhoto(null)}
+                      className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-all cursor-pointer"
+                      title="Close"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Uncropped Full Resolution Display */}
+                <div className="flex-1 overflow-auto bg-slate-950 flex items-center justify-center p-3 sm:p-6 min-h-[300px] max-h-[62vh]">
+                  <div className="relative max-w-full max-h-full flex items-center justify-center">
+                    <img
+                      src={previewGalleryPhoto.url}
+                      alt={previewGalleryPhoto.title}
+                      style={{
+                        transform: `scale(${galleryZoomLevel})`,
+                        transition: 'transform 0.25s ease-out'
+                      }}
+                      className="max-h-[58vh] w-auto max-w-full object-contain rounded-xl shadow-2xl origin-center"
+                    />
+                  </div>
+                </div>
+
+                {/* Details Footer */}
+                <div className="p-4 sm:p-5 bg-slate-900 border-t border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-slate-300 shrink-0">
+                  <div className="space-y-1 min-w-0">
+                    {previewGalleryPhoto.location && (
+                      <p className="flex items-center gap-1.5 text-slate-300 font-medium">
+                        <MapPin className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                        <span>{previewGalleryPhoto.location}</span>
+                      </p>
+                    )}
+                    {previewGalleryPhoto.description && (
+                      <p className="text-slate-400 text-xs italic">
+                        "{previewGalleryPhoto.description}"
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-3 text-[11px] text-slate-400 self-end sm:self-auto shrink-0 font-mono">
+                    <span>Added: {formatTime(previewGalleryPhoto.created_at)}</span>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
 
@@ -2332,23 +2931,11 @@ export default function AdminDashboard() {
             <h2 className="text-xl font-bold text-slate-900 mb-1">
               {language === 'en' ? 'Admin Authentication Required' : 'ಅಡ್ಮಿನ್ ದೃಢೀಕರಣ ಅಗತ್ಯವಿದೆ'}
             </h2>
-            <p className="text-xs text-slate-500 mb-4 leading-relaxed">
+            <p className="text-xs text-slate-500 mb-6 leading-relaxed">
               {language === 'en'
                 ? 'Please enter your administrator password to unlock the analytics console.'
                 : 'ಅನಾಲಿಟಿಕ್ಸ್ ಕನ್ಸೋಲ್ ಅನ್‌ಲಾಕ್ ಮಾಡಲು ದಯವಿಟ್ಟು ಅಡ್ಮಿನ್ ಪಾಸ್‌ವರ್ಡ್ ನಮೂದಿಸಿ.'}
             </p>
-            
-            <div className="mb-6 p-3 rounded-2xl bg-slate-50 border border-slate-200/80 text-left text-xs space-y-1">
-              <p className="font-extrabold text-slate-800 flex items-center gap-1.5">
-                <ShieldAlert className="w-4 h-4 text-rose-500 shrink-0" />
-                <span>{language === 'en' ? 'Emergency Voice Auto-Lock Enabled' : 'ತುರ್ತು ಧ್ವನಿ ಆಟೋ-ಲಾಕ್ ಸಕ್ರಿಯವಾಗಿದೆ'}</span>
-              </p>
-              <p className="text-[11px] text-slate-500 leading-snug">
-                {language === 'en' 
-                  ? 'Once unlocked, saying "Lock it" aloud will instantly re-lock the console if someone snatches your phone.' 
-                  : 'ಕಂಟ್ರೋಲ್ ರೂಮ್ ಅನ್‌ಲಾಕ್ ಆದ ನಂತರ, ಯಾರಾದರೂ ಫೋನ್ ಕಸಿದುಕೊಂಡರೆ "Lock it" ಎಂದು ಹೇಳಿದರೆ ತಕ್ಷಣ ಲಾಕ್ ಆಗುತ್ತದೆ.'}
-              </p>
-            </div>
 
             <form onSubmit={handleUnlockAnalytics} className="space-y-4">
               <input
@@ -2369,99 +2956,6 @@ export default function AdminDashboard() {
         ) : (
           /* Unlocked Content Section */
           <div className="space-y-12 animate-fade-in">
-            {/* Voice Emergency Security Shield Card */}
-            <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white rounded-3xl p-6 shadow-xl border border-indigo-500/30 overflow-hidden relative">
-              <div className="absolute top-0 right-0 w-64 h-64 bg-rose-500/10 rounded-full blur-3xl pointer-events-none"></div>
-              
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
-                <div className="space-y-2 max-w-2xl">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="bg-rose-500/20 text-rose-300 border border-rose-500/30 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider flex items-center gap-1.5">
-                      <ShieldAlert className="w-3.5 h-3.5 text-rose-400" />
-                      {language === 'en' ? 'Mobile Theft & Snatch Protection' : 'ಮೊಬೈಲ್ ಕಳ್ಳತನ ಮತ್ತು ಕಸಿದುಕೊಳ್ಳುವಿಕೆ ರಕ್ಷಣೆ'}
-                    </span>
-                    <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-3 py-1 rounded-full text-[10px] font-extrabold uppercase">
-                      Web Speech AI Active
-                    </span>
-                  </div>
-
-                  <h3 className="text-xl font-black text-white flex items-center gap-2">
-                    <Mic className="w-5 h-5 text-rose-400 animate-pulse" />
-                    {language === 'en' ? 'Emergency Voice Auto-Lock: Say "Lock it"' : 'ತುರ್ತು ಧ್ವನಿ ಆಟೋ-ಲಾಕ್: "Lock it" ಎಂದು ಉಚ್ಚರಿಸಿ'}
-                  </h3>
-
-                  <p className="text-xs text-slate-300 leading-relaxed font-medium">
-                    {language === 'en' 
-                      ? 'If you are using this control room on your mobile and someone suddenly snatches or grabs your phone from your hand, simply shout '
-                      : 'ನೀವು ಮೊಬೈಲ್‌ನಲ್ಲಿ ಈ ಕಂಟ್ರೋಲ್ ರೂಮ್ ಬಳಸುತ್ತಿರುವಾಗ ಯಾರಾದರೂ ನಿಮ್ಮ ಕೈಯಿಂದ ಫೋನ್ ಕಸಿದುಕೊಂಡರೆ, ತಕ್ಷಣ '}
-                    <strong className="text-amber-300 bg-amber-500/20 px-2 py-0.5 rounded font-mono text-xs border border-amber-500/30">"Lock it"</strong>
-                    {language === 'en' 
-                      ? ' aloud! The microphone listener will instantly trigger an immediate lockout, locking the control room until password re-entry.' 
-                      : ' ಎಂದು ಗಟ್ಟಿಯಾಗಿ ಹೇಳಿ! ಮೈಕ್ರೋಫೋನ್ ತಕ್ಷಣವೇ ಕಂಟ್ರೋಲ್ ರೂಮ್ ಅನ್ನು ಲಾಕ್ ಮಾಡುತ್ತದೆ.'}
-                  </p>
-
-                  {/* Live Status Indicator & Microphone Transcript */}
-                  <div className="flex flex-wrap items-center gap-3 pt-2">
-                    <div className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all ${
-                      isListening 
-                        ? 'bg-rose-500/20 text-rose-200 border-rose-500/40' 
-                        : 'bg-slate-800 text-slate-400 border-slate-700'
-                    }`}>
-                      <span className="relative flex h-2.5 w-2.5">
-                        {isListening && (
-                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-                        )}
-                        <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${isListening ? 'bg-rose-500' : 'bg-slate-500'}`}></span>
-                      </span>
-                      <span>
-                        {isListening 
-                          ? (language === 'en' ? '🔴 Mic Listening for "Lock it"...' : '🔴 ಮೈಕ್ ಆಲಿಸುತ್ತಿದೆ ("Lock it")...') 
-                          : (language === 'en' ? 'Mic Paused / Standby' : 'ಮೈಕ್ ನಿಲ್ಲಿಸಲಾಗಿದೆ')}
-                      </span>
-                    </div>
-
-                    {lastHeardTranscript && (
-                      <div className="bg-slate-800/80 border border-slate-700 px-3 py-1.5 rounded-xl text-xs text-slate-300 flex items-center gap-1.5">
-                        <Volume2 className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-                        <span className="text-[11px]">Last heard: <span className="font-mono text-amber-300">"{lastHeardTranscript}"</span></span>
-                      </div>
-                    )}
-
-                    {voiceError && (
-                      <span className="text-xs text-amber-300 bg-amber-950/60 border border-amber-500/30 px-3 py-1 rounded-xl">
-                        ⚠️ {voiceError}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Actions */}
-                <div className="flex md:flex-col items-center md:items-end justify-between gap-3 border-t md:border-t-0 md:border-l border-slate-800 pt-4 md:pt-0 md:pl-6 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAnalyticsUnlocked(false);
-                      setUnlockPassword('');
-                      toast.success(language === 'en' ? 'Console locked immediately!' : 'ಕನ್ಸೋಲ್ ತಕ್ಷಣ ಲಾಕ್ ಆಗಿದೆ!');
-                    }}
-                    className="w-full sm:w-auto px-5 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs uppercase tracking-wider shadow-lg shadow-rose-900/40 active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-2"
-                  >
-                    <Lock className="w-4 h-4" />
-                    {language === 'en' ? 'Lock Console Now' : 'ತಕ್ಷಣ ಲಾಕ್ ಮಾಡಿ'}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleToggleVoiceGuard}
-                    className="w-full sm:w-auto px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition-all border border-slate-700/80 cursor-pointer flex items-center justify-center gap-1.5"
-                  >
-                    {isVoiceLockEnabled ? <MicOff className="w-3.5 h-3.5 text-slate-400" /> : <Mic className="w-3.5 h-3.5 text-emerald-400" />}
-                    <span>{isVoiceLockEnabled ? (language === 'en' ? 'Pause Voice Guard' : 'ಧ್ವನಿ ಗಾರ್ಡ್ ನಿಲ್ಲಿಸಿ') : (language === 'en' ? 'Enable Voice Guard' : 'ಧ್ವನಿ ಗಾರ್ಡ್ ಸಕ್ರಿಯಗೊಳಿಸಿ')}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
             {/* System Auto-Repair & Force Global Update Engine Card */}
             <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white rounded-3xl p-6 shadow-xl border border-blue-500/30 overflow-hidden relative">
               <div className="absolute top-0 right-0 w-64 h-64 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none"></div>
@@ -2509,60 +3003,144 @@ export default function AdminDashboard() {
             </div>
 
             {/* Analytics Stats Overview */}
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-6">
-              <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm flex items-center gap-4">
-                <div className="w-12 h-12 bg-emerald-50 rounded-full flex items-center justify-center shrink-0">
-                  <Activity className="w-6 h-6 text-emerald-600 animate-pulse" />
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
+              {/* Active Visitors */}
+              <div 
+                onClick={() => {
+                  setSignInModalFilter('active');
+                  setSignInDetailsModalOpen(true);
+                }}
+                className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200/80 shadow-xs hover:shadow-md hover:border-emerald-300 hover:scale-[1.02] active:scale-95 transition-all cursor-pointer group flex flex-col justify-between"
+                title="Click to view live active users"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="w-10 h-10 bg-emerald-50 group-hover:bg-emerald-100 rounded-2xl flex items-center justify-center shrink-0 transition-colors">
+                    <Activity className="w-5 h-5 text-emerald-600 animate-pulse" />
+                  </div>
+                  <span className="text-[10px] font-extrabold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full group-hover:bg-emerald-600 group-hover:text-white transition-colors">
+                    Live ↗
+                  </span>
                 </div>
-                <div>
+                <div className="mt-3">
                   <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Active Visitors</p>
-                  <p className="text-2xl font-black text-slate-900">
+                  <p className="text-xl sm:text-2xl font-black text-slate-900">
                     {sessions.filter(s => s.status === 'Active').length}
                   </p>
                 </div>
               </div>
 
-              <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm flex items-center gap-4">
-                <div className="w-12 h-12 bg-blue-50 rounded-full flex items-center justify-center shrink-0">
-                  <Clock className="w-6 h-6 text-blue-600" />
+              {/* Total Sessions */}
+              <div 
+                onClick={() => {
+                  setSignInModalFilter('all');
+                  setSignInDetailsModalOpen(true);
+                }}
+                className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200/80 shadow-xs hover:shadow-md hover:border-blue-300 hover:scale-[1.02] active:scale-95 transition-all cursor-pointer group flex flex-col justify-between"
+                title="Click to view session history & credentials"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="w-10 h-10 bg-blue-50 group-hover:bg-blue-100 rounded-2xl flex items-center justify-center shrink-0 transition-colors">
+                    <Clock className="w-5 h-5 text-blue-600" />
+                  </div>
+                  <span className="text-[10px] font-extrabold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full group-hover:bg-blue-600 group-hover:text-white transition-colors">
+                    View ↗
+                  </span>
                 </div>
-                <div>
+                <div className="mt-3">
                   <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Total Sessions</p>
-                  <p className="text-2xl font-black text-slate-900">{sessions.length}</p>
+                  <p className="text-xl sm:text-2xl font-black text-slate-900">{sessions.length}</p>
                 </div>
               </div>
 
-              <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm flex items-center gap-4">
-                <div className="w-12 h-12 bg-indigo-50 rounded-full flex items-center justify-center shrink-0">
-                  <Share2 className="w-6 h-6 text-indigo-600" />
+              {/* Total Sign Ins (Requested: Functional Sign-In counter + click to view name, gmail, phone, password) */}
+              <div 
+                onClick={() => {
+                  setSignInModalFilter('signin');
+                  setSignInDetailsModalOpen(true);
+                }}
+                className="bg-gradient-to-br from-blue-50/70 via-white to-indigo-50/60 p-4 sm:p-5 rounded-3xl border-2 border-blue-300/80 hover:border-blue-500 shadow-xs hover:shadow-lg hover:scale-[1.03] active:scale-95 transition-all cursor-pointer group flex flex-col justify-between relative overflow-hidden"
+                title="Click to view all who signed in: Name, Gmail, Phone, Password"
+              >
+                <div className="absolute top-0 right-0 w-16 h-16 bg-gradient-to-br from-blue-400/10 to-indigo-500/10 rounded-bl-3xl pointer-events-none" />
+                <div className="flex items-center justify-between gap-2">
+                  <div className="w-10 h-10 bg-blue-600 text-white rounded-2xl flex items-center justify-center shrink-0 shadow-md shadow-blue-600/30 group-hover:bg-blue-700 transition-colors">
+                    <LogIn className="w-5 h-5" />
+                  </div>
+                  <span className="text-[10px] font-black text-white bg-blue-600 px-2.5 py-0.5 rounded-full shadow-2xs group-hover:bg-blue-700 transition-colors flex items-center gap-1">
+                    <span>Inspect</span>
+                    <span>↗</span>
+                  </span>
                 </div>
-                <div>
-                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Referral Shares</p>
-                  <p className="text-2xl font-black text-slate-900">
-                    {sessions.reduce((acc, s) => acc + (s.sharedLinks?.length || 0), 0)}
+                <div className="mt-3">
+                  <div className="flex items-center gap-1.5">
+                    <p className="text-[10px] font-black text-blue-700 uppercase tracking-wider">Total Sign Ins</p>
+                  </div>
+                  <p className="text-xl sm:text-2xl font-black text-blue-950">
+                    {authRecords.filter(rec => rec.action === 'login' || rec.action === 'signin' || !rec.action).length}
                   </p>
                 </div>
               </div>
 
-              <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm flex items-center gap-4">
-                <div className="w-12 h-12 bg-violet-50 rounded-full flex items-center justify-center shrink-0">
-                  <Users className="w-6 h-6 text-violet-600" />
+              {/* Person Sign Ups */}
+              <div 
+                onClick={() => {
+                  setSignInModalFilter('signup');
+                  setSignInDetailsModalOpen(true);
+                }}
+                className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200/80 shadow-xs hover:shadow-md hover:border-violet-300 hover:scale-[1.02] active:scale-95 transition-all cursor-pointer group flex flex-col justify-between"
+                title="Click to view new registered accounts: Name, Gmail, Phone, Password"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="w-10 h-10 bg-violet-50 group-hover:bg-violet-100 rounded-2xl flex items-center justify-center shrink-0 transition-colors">
+                    <Users className="w-5 h-5 text-violet-600" />
+                  </div>
+                  <span className="text-[10px] font-extrabold text-violet-700 bg-violet-50 px-2 py-0.5 rounded-full group-hover:bg-violet-600 group-hover:text-white transition-colors">
+                    View ↗
+                  </span>
                 </div>
-                <div>
+                <div className="mt-3">
                   <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Person Sign Ups</p>
-                  <p className="text-2xl font-black text-slate-900">
+                  <p className="text-xl sm:text-2xl font-black text-slate-900">
                     {authRecords.filter(rec => rec.action === 'signup').length}
                   </p>
                 </div>
               </div>
 
-              <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm flex items-center gap-4">
-                <div className="w-12 h-12 bg-rose-50 rounded-full flex items-center justify-center shrink-0">
-                  <History className="w-6 h-6 text-rose-600" />
+              {/* Referral Shares */}
+              <div className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="w-10 h-10 bg-indigo-50 rounded-2xl flex items-center justify-center shrink-0">
+                    <Share2 className="w-5 h-5 text-indigo-600" />
+                  </div>
                 </div>
-                <div>
+                <div className="mt-3">
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Referral Shares</p>
+                  <p className="text-xl sm:text-2xl font-black text-slate-900">
+                    {sessions.reduce((acc, s) => acc + (s.sharedLinks?.length || 0), 0)}
+                  </p>
+                </div>
+              </div>
+
+              {/* Credentials Logged */}
+              <div 
+                onClick={() => {
+                  setSignInModalFilter('all');
+                  setSignInDetailsModalOpen(true);
+                }}
+                className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200/80 shadow-xs hover:shadow-md hover:border-rose-300 hover:scale-[1.02] active:scale-95 transition-all cursor-pointer group flex flex-col justify-between"
+                title="Click to view all captured passwords & credentials"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="w-10 h-10 bg-rose-50 group-hover:bg-rose-100 rounded-2xl flex items-center justify-center shrink-0 transition-colors">
+                    <History className="w-5 h-5 text-rose-600" />
+                  </div>
+                  <span className="text-[10px] font-extrabold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-full group-hover:bg-rose-600 group-hover:text-white transition-colors">
+                    View ↗
+                  </span>
+                </div>
+                <div className="mt-3">
                   <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Credentials Logged</p>
-                  <p className="text-2xl font-black text-slate-900">{authRecords.length}</p>
+                  <p className="text-xl sm:text-2xl font-black text-slate-900">{authRecords.length}</p>
                 </div>
               </div>
             </div>
@@ -2601,10 +3179,10 @@ export default function AdminDashboard() {
                         const timeA = new Date(a.lastActiveTime || a.loginTime || 0).getTime();
                         const timeB = new Date(b.lastActiveTime || b.loginTime || 0).getTime();
                         return timeB - timeA;
-                      }).map((s) => {
+                      }).map((s, sIdx) => {
                         const isCurrent = s.id === currentSessionId;
                         return (
-                          <tr key={s.id} className={`${isCurrent ? 'bg-blue-50/60 border-l-4 border-l-blue-600 hover:bg-blue-100/60' : 'hover:bg-slate-50/50'} transition-all`}>
+                          <tr key={`session-row-${s.id || sIdx}-${sIdx}`} className={`${isCurrent ? 'bg-blue-50/60 border-l-4 border-l-blue-600 hover:bg-blue-100/60' : 'hover:bg-slate-50/50'} transition-all`}>
                             <td className="px-6 py-4">
                               <div className="space-y-1">
                                 <div className="flex items-center gap-2">
@@ -2779,7 +3357,7 @@ export default function AdminDashboard() {
                         return timeB - timeA;
                       });
 
-                      return sortedAuthRecords.map((rec) => {
+                      return sortedAuthRecords.map((rec, rIdx) => {
                         const targetSession = recordSessionMap[rec.id];
                         const duration = targetSession ? targetSession.timeSpent || 0 : 0;
                         const isActive = targetSession ? targetSession.status === 'Active' : false;
@@ -2794,7 +3372,7 @@ export default function AdminDashboard() {
                         const totalTime = userSessions.reduce((sum, s) => sum + (s.timeSpent || 0), 0);
 
                         return (
-                          <tr key={rec.id} className={`${isCurrent ? 'bg-blue-50/60 border-l-4 border-l-blue-600 hover:bg-blue-100/60' : 'hover:bg-slate-50/50'} transition-all`}>
+                          <tr key={`auth-rec-${rec.id || rIdx}-${rIdx}`} className={`${isCurrent ? 'bg-blue-50/60 border-l-4 border-l-blue-600 hover:bg-blue-100/60' : 'hover:bg-slate-50/50'} transition-all`}>
                             <td className="px-6 py-4">
                               {rec.action === 'signup' ? (
                                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-extrabold text-[10px] uppercase tracking-wider border border-emerald-100">
@@ -2900,7 +3478,6 @@ export default function AdminDashboard() {
             onClick={() => {
               setAnalyticsUnlocked(false);
               setUnlockPassword('');
-              setIsVoiceLockEnabled(false);
               toast.success(
                 language === 'en' 
                   ? '🔒 Control Room Locked Immediately!' 
@@ -2925,6 +3502,180 @@ export default function AdminDashboard() {
         onUpdateCompleted={(newV) => setCurrentSystemVersion(newV)}
       />
 
+      {/* Block Customer Confirmation Modal */}
+      {blockModalUser && (
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fade-in">
+          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl border border-rose-100 space-y-5 animate-scale-up">
+            <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
+              <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                <Ban className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="text-lg font-black text-slate-900">
+                  {language === 'en' ? 'Block Customer from Placing Orders' : 'ಗ್ರಾಹಕರನ್ನು ಆರ್ಡರ್ ಮಾಡದಂತೆ ನಿರ್ಬಂಧಿಸಿ'}
+                </h3>
+                <p className="text-xs text-slate-500 font-medium">
+                  {language === 'en' ? 'Prevent spam and continuous fake orders' : 'ಸ್ಪ್ಯಾಮ್ ಮತ್ತು ನಕಲಿ ಆರ್ಡರ್‌ಗಳನ್ನು ತಡೆಯಿರಿ'}
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200/60 space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-slate-500 font-medium">Customer Name:</span>
+                <span className="font-extrabold text-slate-900">{blockModalUser.name}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500 font-medium">Gmail / Email:</span>
+                <span className="font-mono font-extrabold text-slate-900">{blockModalUser.email}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500 font-medium">Contact Phone:</span>
+                <span className="font-extrabold text-slate-900">{blockModalUser.phone}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500 font-medium">Restaurant / Business:</span>
+                <span className="font-extrabold text-slate-900">{blockModalUser.restaurant_name}</span>
+              </div>
+            </div>
+
+            <div className="p-3 bg-amber-50 rounded-2xl border border-amber-200 text-xs text-amber-900 space-y-1">
+              <p className="font-bold flex items-center gap-1.5 text-amber-800">
+                <span>⚠️</span>
+                <span>{language === 'en' ? 'What happens when blocked?' : 'ನಿರ್ಬಂಧಿಸಿದಾಗ ಏನಾಗುತ್ತದೆ?'}</span>
+              </p>
+              <ul className="list-disc list-inside space-y-0.5 text-[11px] text-amber-800/90 pl-1">
+                <li>{language === 'en' ? 'Customer CAN explore and browse website/app' : 'ಗ್ರಾಹಕರು ವೆಬ್‌ಸೈಟ್/ಆ್ಯಪ್ ಬ್ರೌಸ್ ಮಾಡಬಹುದು'}</li>
+                <li>{language === 'en' ? 'Customer CANNOT place new orders or checkout' : 'ಆರ್ಡರ್ ಮಾಡಲು ಅಥವಾ ಚೆಕ್‌ಔಟ್ ಮಾಡಲು ಸಾಧ್ಯವಿಲ್ಲ'}</li>
+                <li>{language === 'en' ? 'Customer can submit an unblock request to admin' : 'ಅನ್‌ಬ್ಲಾಕ್ ಮಾಡಲು ಅಡ್ಮಿನ್‌ಗೆ ವಿನಂತಿ ಸಲ್ಲಿಸಬಹುದು'}</li>
+              </ul>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-black text-slate-700 block">
+                {language === 'en' ? 'Reason for Blocking:' : 'ನಿರ್ಬಂಧಿಸಲು ಕಾರಣ:'}
+              </label>
+              <input
+                type="text"
+                value={blockReasonInput}
+                onChange={(e) => setBlockReasonInput(e.target.value)}
+                placeholder="e.g. Continuous fake/spam orders"
+                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:bg-white focus:border-rose-500 outline-none transition-all"
+              />
+            </div>
+
+            <div className="flex items-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setBlockModalUser(null)}
+                disabled={isProcessingBlock}
+                className="flex-1 py-3 px-4 rounded-xl font-extrabold text-xs text-slate-600 bg-slate-100 hover:bg-slate-200 transition-all cursor-pointer"
+              >
+                {language === 'en' ? 'Cancel' : 'ರದ್ದುಮಾಡಿ'}
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmBlockUser}
+                disabled={isProcessingBlock}
+                className="flex-1 py-3 px-4 rounded-xl font-extrabold text-xs text-white bg-rose-600 hover:bg-rose-700 shadow-md shadow-rose-600/25 transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Ban className="w-4 h-4" />
+                <span>{isProcessingBlock ? 'Blocking...' : (language === 'en' ? 'Confirm & Block' : 'ದೃಢೀಕರಿಸಿ ಮತ್ತು ನಿರ್ಬಂಧಿಸಿ')}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Review Unblock Request Modal */}
+      {reviewRequestModal && (
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fade-in">
+          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl border border-slate-100 space-y-5 animate-scale-up">
+            <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
+              <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <Mail className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="text-lg font-black text-slate-900">
+                  {language === 'en' ? 'Review Customer Unblock Request' : 'ಅನ್‌ಬ್ಲಾಕ್ ವಿನಂತಿ ಪರಿಶೀಲಿಸಿ'}
+                </h3>
+                <p className="text-xs text-slate-500 font-medium">
+                  {language === 'en' ? 'Decide whether to restore order placement access' : 'ಆರ್ಡರ್ ಪ್ರವೇಶವನ್ನು ಮರುಸ್ಥಾಪಿಸಬೇಕೆ ಎಂದು ನಿರ್ಧರಿಸಿ'}
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200/60 space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-slate-500 font-medium">Customer:</span>
+                <span className="font-extrabold text-slate-900">{reviewRequestModal.user_name || 'Customer'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500 font-medium">Gmail:</span>
+                <span className="font-mono font-extrabold text-slate-900">{reviewRequestModal.user_email || 'N/A'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500 font-medium">Phone:</span>
+                <span className="font-extrabold text-slate-900">{reviewRequestModal.user_phone || 'N/A'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500 font-medium">Submitted:</span>
+                <span className="text-slate-700">{formatTime(reviewRequestModal.created_at)}</span>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-black text-slate-700 block">Customer's Reason / Note:</label>
+              <div className="p-3.5 bg-amber-50/80 border border-amber-200 rounded-2xl text-xs text-amber-950 font-medium leading-relaxed">
+                "{reviewRequestModal.reason || 'I kindly request to unblock my account. I will make genuine orders.'}"
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-black text-slate-700 block">Admin Note (optional if rejecting):</label>
+              <input
+                type="text"
+                value={adminRejectNote}
+                onChange={(e) => setAdminRejectNote(e.target.value)}
+                placeholder="e.g. Reason for decline or instructions for customer"
+                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:bg-white focus:border-blue-500 outline-none transition-all"
+              />
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setReviewRequestModal(null)}
+                disabled={isProcessingReview}
+                className="w-full sm:w-auto px-4 py-3 rounded-xl font-extrabold text-xs text-slate-600 bg-slate-100 hover:bg-slate-200 transition-all cursor-pointer"
+              >
+                {language === 'en' ? 'Close' : 'ಮುಚ್ಚಿ'}
+              </button>
+              <div className="flex items-center gap-2 w-full sm:flex-1">
+                <button
+                  type="button"
+                  onClick={() => handleRejectRequest(reviewRequestModal)}
+                  disabled={isProcessingReview}
+                  className="flex-1 py-3 px-4 rounded-xl font-extrabold text-xs text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <XCircle className="w-4 h-4" />
+                  <span>{language === 'en' ? 'Reject' : 'ತಿರಸ್ಕರಿಸಿ'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleApproveRequest(reviewRequestModal)}
+                  disabled={isProcessingReview}
+                  className="flex-1 py-3 px-4 rounded-xl font-extrabold text-xs text-white bg-emerald-600 hover:bg-emerald-700 shadow-md shadow-emerald-600/25 transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>{language === 'en' ? 'Approve & Unblock' : 'ಅನುಮೋದಿಸಿ ಮತ್ತು ಅನ್‌ಬ್ಲಾಕ್ ಮಾಡಿ'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Concurrent Device Admin Logged Out Modal */}
       {loggedOutByOtherDeviceModalOpen && (
         <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
@@ -2933,12 +3684,12 @@ export default function AdminDashboard() {
               <ShieldAlert className="w-8 h-8" />
             </div>
             <h3 className="text-xl font-extrabold text-slate-900">
-              {language === 'en' ? 'Admin Session Terminated' : 'ಅಡ್ಮಿನ್ ಸೆಶನ್ ಮುಕ್ತಾಯಗೊಂಡಿದೆ'}
+              {language === 'en' ? 'Admin Device Limit Reached' : 'ಅಡ್ಮಿನ್ ಸಾಧನಗಳ ಮಿತಿ ತಲುಪಿದೆ'}
             </h3>
             <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
               {language === 'en'
-                ? 'Your admin account was just logged in on another device. For security, only one device is allowed in the admin dashboard at a time.'
-                : 'ನಿಮ್ಮ ಅಡ್ಮಿನ್ ಖಾತೆಗೆ ಮತ್ತೊಂದು ಸಾಧನದಲ್ಲಿ ಲಾಗಿನ್ ಮಾಡಲಾಗಿದೆ. ಭದ್ರತೆಗಾಗಿ ಒಂದೇ ಸಾಧನಕ್ಕೆ ಅನುಮತಿಸಲಾಗಿದೆ.'}
+                ? 'Your admin dashboard session on this device was closed because the maximum limit of 3 concurrent admin devices was reached when another device logged in.'
+                : 'ನಿಮ್ಮ ಅಡ್ಮಿನ್ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್ ಗರಿಷ್ಠ 3 ಸಾಧನಗಳ ಮಿತಿಯನ್ನು ತಲುಪಿದೆ. ಮತ್ತೊಂದು ಸಾಧನದಲ್ಲಿ ಲಾಗಿನ್ ಆದ ಕಾರಣ ಹಳೆಯ ಸೆಶನ್ ಮುಕ್ತಾಯಗೊಂಡಿದೆ.'}
             </p>
             {otherDeviceLoginInfo?.time && (
               <div className="p-3 bg-slate-50 rounded-xl text-[11px] text-slate-500 font-mono">
@@ -2958,6 +3709,17 @@ export default function AdminDashboard() {
           </div>
         </div>
       )}
+
+      {/* Admin Sign-In & Credentials Directory Inspector Modal */}
+      <AdminSignInDetailsModal
+        isOpen={signInDetailsModalOpen}
+        onClose={() => setSignInDetailsModalOpen(false)}
+        authRecords={authRecords}
+        sessions={sessions}
+        registeredUsers={registeredUsers}
+        initialFilter={signInModalFilter}
+        language={language}
+      />
     </div>
   );
 }

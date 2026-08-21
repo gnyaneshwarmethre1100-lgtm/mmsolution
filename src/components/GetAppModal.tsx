@@ -15,6 +15,7 @@ interface GetAppModalProps {
 export const GetAppModal: React.FC<GetAppModalProps> = ({ isOpen, onClose, language }) => {
   const [copiedLink, setCopiedLink] = useState(false);
   const [apkBlobUrl, setApkBlobUrl] = useState<string | null>(null);
+  const [qrType, setQrType] = useState<'apk' | 'pwa'>('apk');
 
   const {
     isInstalled,
@@ -84,37 +85,48 @@ export const GetAppModal: React.FC<GetAppModalProps> = ({ isOpen, onClose, langu
   }, [apkBlobUrl]);
 
   const handlePwaInstall = async () => {
-    if (isInstalled || isStandalone || isDownloadedOrInstalled) {
-      toast.success(
-        language === 'en'
-          ? 'MM Solution is already installed on your device!'
-          : 'ಆ್ಯಪ್ ಈಗಾಗಲೇ ನಿಮ್ಮ ಸಾಧನದಲ್ಲಿ ಇನ್‌ಸ್ಟಾಲ್ ಆಗಿದೆ!',
-        { icon: '✅' }
-      );
-      markDownloaded('pwa');
-      setTimeout(onClose, 1000);
-      return;
+    if (canPrompt) {
+      const result = await install();
+      if (result === 'accepted') {
+        markDownloaded('pwa');
+        toast.success(
+          language === 'en'
+            ? '🎉 App successfully added to your home screen!'
+            : '🎉 ಆ್ಯಪ್ ಯಶಸ್ವಿಯಾಗಿ ಮುಖಪುಟಕ್ಕೆ ಸೇರಿಸಲಾಗಿದೆ!',
+          { icon: '📱', duration: 5000 }
+        );
+        setTimeout(onClose, 1500);
+        return;
+      }
     }
+    
+    // Open the easy step-by-step visual installation guide
+    setGuideModalOpen(true);
+  };
 
-    const result = await install();
-    if (result === 'accepted') {
-      markDownloaded('pwa');
-      toast.success(
-        language === 'en'
-          ? '🎉 App successfully installed on your home screen!'
-          : '🎉 ಆ್ಯಪ್ ಯಶಸ್ವಿಯಾಗಿ ಮುಖಪುಟಕ್ಕೆ ಸೇರಿಸಲಾಗಿದೆ!',
-        { icon: '📱', duration: 5000 }
-      );
-      setTimeout(onClose, 1500);
-    } else if (result === 'already_installed') {
-      markDownloaded('pwa');
-      toast.success(
-        language === 'en'
-          ? 'MM Solution is already installed on your device!'
-          : 'ಆ್ಯಪ್ ಈಗಾಗಲೇ ಇನ್‌ಸ್ಟಾಲ್ ಆಗಿದೆ!'
-      );
-      setTimeout(onClose, 1000);
-    }
+  const handleDownloadApk = () => {
+    markDownloaded('apk');
+    toast.success(
+      language === 'en' 
+        ? '📱 Direct APK download initiated! Check notification or Downloads folder.' 
+        : '📱 APK ಡೌನ್‌ಲೋಡ್ ಪ್ರಾರಂಭವಾಗಿದೆ! ಡೌನ್‌ಲೋಡ್ ಫೋಲ್ಡರ್ ಪರಿಶೀಲಿಸಿ.', 
+      { duration: 4000, icon: '⬇️' }
+    );
+    
+    // Trigger download via direct link with timestamp to guarantee unlimited downloads
+    const timestamp = Date.now();
+    const directUrl = `/api/download-apk?t=${timestamp}`;
+    const link = document.createElement('a');
+    link.href = apkBlobUrl || directUrl;
+    link.download = 'MM_Solution_Water_Bottles.apk';
+    link.setAttribute('download', 'MM_Solution_Water_Bottles.apk');
+    document.body.appendChild(link);
+    link.click();
+    setTimeout(() => {
+      try {
+        document.body.removeChild(link);
+      } catch (e) {}
+    }, 200);
   };
 
   const t = {
@@ -122,17 +134,15 @@ export const GetAppModal: React.FC<GetAppModalProps> = ({ isOpen, onClose, langu
       title: 'Get MM Solution App',
       subtitle: 'Order custom white-label water bottles directly from your phone with instant tracking & fast label design.',
       appName: 'MM Solution Water Bottles',
-      appMeta: 'Official Android & iOS App • Free Install',
-      pwaBtn: isInstalled || isStandalone 
-        ? 'App Already Installed' 
-        : canPrompt 
+      appMeta: 'Official Android & iOS App • Free & Unlimited Install',
+      pwaBtn: canPrompt 
         ? '1-Click Install to Home Screen' 
         : isIOS 
         ? 'Add to iPhone Home Screen' 
-        : 'Install to Home Screen',
-      pwaBtnSub: isInstalled || isStandalone 
-        ? 'Running in app mode' 
-        : '100% Free • No APK Extraction • Instant',
+        : isStandalone
+        ? 'Install / Launch App'
+        : 'Install App to Device',
+      pwaBtnSub: '100% Free • Unlimited Downloads • Instant Offline Speed',
       downloadBtn: 'Download APK File',
       downloadSuccess: 'APK download started! Check your downloads folder.',
       installStepsTitle: 'Why Choose 1-Click Install:',
@@ -156,13 +166,11 @@ export const GetAppModal: React.FC<GetAppModalProps> = ({ isOpen, onClose, langu
       title: 'MM Solution ಆ್ಯಪ್ ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ',
       subtitle: 'ನಿಮ್ಮ ಮೊಬೈಲ್‌ನಿಂದಲೇ ಕಸ್ಟಮ್ ಲೇಬಲ್ ಕುಡಿಯುವ ನೀರಿನ ಬಾಟಲಿಗಳನ್ನು ಆರ್ಡರ್ ಮಾಡಿ.',
       appName: 'MM Solution Water Bottles',
-      appMeta: 'ಅಧಿಕೃತ ಆ್ಯಪ್ • ಉಚಿತ ಇನ್‌ಸ್ಟಾಲ್',
-      pwaBtn: isInstalled || isStandalone 
-        ? 'ಆ್ಯಪ್ ಈಗಾಗಲೇ ಇನ್‌ಸ್ಟಾಲ್ ಆಗಿದೆ' 
-        : '1-ಕ್ಲಿಕ್ ಮುಖಪುಟಕ್ಕೆ ಇನ್‌ಸ್ಟಾಲ್ ಮಾಡಿ',
-      pwaBtnSub: isInstalled || isStandalone 
-        ? 'ಆ್ಯಪ್ ಮೋಡ್‌ನಲ್ಲಿ ಚಾಲನೆಯಲ್ಲಿದೆ' 
-        : '100% ಉಚಿತ • ಯಾವುದೇ ಫೈಲ್ ಅಗತ್ಯವಿಲ್ಲ',
+      appMeta: 'ಅಧಿಕೃತ ಆ್ಯಪ್ • ಉಚಿತ ಮತ್ತು ಅನ್‌ಲಿಮಿಟೆಡ್ ಇನ್‌ಸ್ಟಾಲ್',
+      pwaBtn: canPrompt
+        ? '1-ಕ್ಲಿಕ್ ಮುಖಪುಟಕ್ಕೆ ಇನ್‌ಸ್ಟಾಲ್ ಮಾಡಿ'
+        : 'ಆ್ಯಪ್ ಇನ್‌ಸ್ಟಾಲ್ ಮಾಡಿ / ಮುಖಪುಟಕ್ಕೆ ಸೇರಿಸಿ',
+      pwaBtnSub: '100% ಉಚಿತ • ಅನಿಯಮಿತ ಡೌನ್‌ಲೋಡ್ • ಅತಿ ವೇಗ',
       downloadBtn: 'APK ಫೈಲ್ ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ',
       downloadSuccess: 'APK ಡೌನ್‌ಲೋಡ್ ಪ್ರಾರಂಭವಾಗಿದೆ!',
       installStepsTitle: '1-ಕ್ಲಿಕ್ ಇನ್‌ಸ್ಟಾಲ್‌ನ ಪ್ರಯೋಜನಗಳು:',
@@ -250,28 +258,18 @@ export const GetAppModal: React.FC<GetAppModalProps> = ({ isOpen, onClose, langu
                   {/* HERO: 1-Click PWA App Install */}
                   <button
                     onClick={handlePwaInstall}
-                    className={`w-full text-white font-extrabold text-xs px-4 py-3.5 rounded-2xl flex items-center justify-between shadow-lg transition-all cursor-pointer ${
-                      isInstalled || isStandalone
-                        ? 'bg-slate-800 hover:bg-slate-900 border border-slate-700'
-                        : 'bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 active:scale-[0.98]'
-                    }`}
+                    className="w-full text-white font-extrabold text-xs px-4 py-3.5 rounded-2xl flex items-center justify-between shadow-lg bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 active:scale-[0.98] transition-all cursor-pointer"
                   >
                     <div className="flex items-center gap-2.5 text-left">
                       <div className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
-                        {isInstalled || isStandalone ? (
-                          <CheckCircle className="w-5 h-5 text-emerald-300" />
-                        ) : (
-                          <Zap className="w-5 h-5 text-amber-300 animate-pulse" />
-                        )}
+                        <Zap className="w-5 h-5 text-amber-300 animate-pulse" />
                       </div>
                       <div>
                         <div className="font-black text-sm flex items-center gap-1.5">
                           <span>{t.pwaBtn}</span>
-                          {!(isInstalled || isStandalone) && (
-                            <span className="bg-amber-400 text-slate-900 text-[9px] font-black px-1.5 py-0.2 rounded-md uppercase tracking-wider">
-                              Recommended
-                            </span>
-                          )}
+                          <span className="bg-amber-400 text-slate-900 text-[9px] font-black px-1.5 py-0.2 rounded-md uppercase tracking-wider">
+                            Instant
+                          </span>
                         </div>
                         <div className="text-[10px] text-emerald-100 opacity-90 font-medium">
                           {t.pwaBtnSub}
@@ -282,27 +280,18 @@ export const GetAppModal: React.FC<GetAppModalProps> = ({ isOpen, onClose, langu
                   </button>
 
                   {/* Secondary: Direct APK File Download for users who prefer raw APK */}
-                  <div className="pt-1 flex items-center justify-between gap-2 border-t border-sky-200/60 mt-1">
-                    <span className="text-[11px] text-slate-500 font-semibold">
-                      {language === 'en' ? 'Alternative: Raw APK file' : 'ಇನ್ನೊಂದು ಆಯ್ಕೆ: ನೇರ APK ಫೈಲ್'}
+                  <div className="pt-1.5 flex items-center justify-between gap-2 border-t border-sky-200/60 mt-1">
+                    <span className="text-[11px] text-slate-600 font-semibold">
+                      {language === 'en' ? 'Direct Android APK File:' : 'ನೇರ ಆಂಡ್ರಾಯ್ಡ್ APK ಫೈಲ್:'}
                     </span>
-                    {apkBlobUrl ? (
-                      <a
-                        href={apkBlobUrl}
-                        download="MM_Solution_Water_Bottles.apk"
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-700 hover:text-blue-800 bg-white hover:bg-blue-50 border border-blue-200 px-3 py-1.5 rounded-xl transition-all cursor-pointer no-underline"
-                        onClick={() => {
-                          markDownloaded('apk');
-                          toast.success(t.downloadSuccess, { icon: '📱', duration: 5000 });
-                          setTimeout(onClose, 1500);
-                        }}
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>{t.downloadBtn}</span>
-                      </a>
-                    ) : (
-                      <span className="text-[11px] text-slate-400 font-medium">Loading APK...</span>
-                    )}
+                    <button
+                      type="button"
+                      onClick={handleDownloadApk}
+                      className="inline-flex items-center gap-1.5 text-xs font-black text-white bg-blue-600 hover:bg-blue-700 active:scale-95 px-3.5 py-2 rounded-xl shadow-md transition-all cursor-pointer"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>{t.downloadBtn}</span>
+                    </button>
                   </div>
                 </div>
               </div>
@@ -359,16 +348,49 @@ export const GetAppModal: React.FC<GetAppModalProps> = ({ isOpen, onClose, langu
                   <QrCode className="w-4 h-4 text-blue-600" />
                   <span>{t.scanQrTitle}</span>
                 </div>
+                
+                {/* QR Target Mode Toggle */}
+                <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200 shadow-xs mb-3 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setQrType('apk')}
+                    className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
+                      qrType === 'apk'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    📥 Direct APK Download QR
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQrType('pwa')}
+                    className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
+                      qrType === 'pwa'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    🌐 Mobile App Link QR
+                  </button>
+                </div>
+
                 <p className="text-[10px] text-slate-500 mb-3 max-w-xs">
-                  {language === 'en' 
-                    ? 'Scan with any phone camera or Google Lens to open the app on your mobile device!'
-                    : 'ಯಾವುದೇ ಫೋನ್ ಕ್ಯಾಮೆರಾ ಅಥವಾ ಗೂಗಲ್ ಲೆನ್ಸ್‌ನೊಂದಿಗೆ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ!'}
+                  {qrType === 'apk'
+                    ? (language === 'en'
+                        ? 'Scan with any phone camera or Google Lens to instantly download the official Android APK!'
+                        : 'ಯಾವುದೇ ಫೋನ್ ಕ್ಯಾಮೆರಾ ಅಥವಾ ಗೂಗಲ್ ಲೆನ್ಸ್‌ನೊಂದಿಗೆ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ ನೇರವಾಗಿ APK ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ!')
+                    : (language === 'en' 
+                        ? 'Scan with any phone camera or Google Lens to open and install the app on mobile!'
+                        : 'ಯಾವುದೇ ಫೋನ್ ಕ್ಯಾಮೆರಾ ಅಥವಾ ಗೂಗಲ್ ಲೆನ್ಸ್‌ನೊಂದಿಗೆ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ ಫೋನ್‌ನಲ್ಲಿ ತೆರೆಯಿರಿ!')}
                 </p>
 
-                {/* Dynamic Public QR Code */}
+                {/* Dynamic Public QR Code pointing directly to APK download or PWA */}
                 <div className="p-3 bg-white rounded-2xl border border-slate-200 shadow-sm mb-3">
                   <img
-                    src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=4&data=${encodeURIComponent(getPublicDownloadUrl())}`}
+                    src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=4&data=${encodeURIComponent(
+                      qrType === 'apk' ? getPublicAppUrl('/api/download-apk') : getPublicDownloadUrl()
+                    )}`}
                     alt="MM Solution App QR Code"
                     className="w-36 h-36 object-contain"
                   />
@@ -376,14 +398,20 @@ export const GetAppModal: React.FC<GetAppModalProps> = ({ isOpen, onClose, langu
 
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <button
-                    onClick={handleCopyLink}
+                    onClick={() => {
+                      const urlToCopy = qrType === 'apk' ? getPublicAppUrl('/api/download-apk') : getPublicDownloadUrl();
+                      navigator.clipboard.writeText(urlToCopy);
+                      setCopiedLink(true);
+                      toast.success(t.copiedText);
+                      setTimeout(() => setCopiedLink(false), 2000);
+                    }}
                     className="text-xs font-bold text-blue-600 hover:text-blue-700 flex items-center gap-1.5 bg-blue-50 hover:bg-blue-100 border border-blue-200/80 px-3.5 py-2 rounded-xl transition-all cursor-pointer"
                   >
                     {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copiedLink ? t.copiedText : t.copyDownloadLink}</span>
+                    <span>{copiedLink ? t.copiedText : (qrType === 'apk' ? 'Copy APK Download Link' : t.copyDownloadLink)}</span>
                   </button>
                   <a
-                    href={`https://api.whatsapp.com/send?text=${encodeURIComponent('Open and install MM Solution Water Bottles App: ' + getPublicDownloadUrl())}`}
+                    href={`https://api.whatsapp.com/send?text=${encodeURIComponent('Download and install MM Solution Water Bottles App: ' + (qrType === 'apk' ? getPublicAppUrl('/api/download-apk') : getPublicDownloadUrl()))}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-xs font-bold text-emerald-700 hover:text-emerald-800 flex items-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3.5 py-2 rounded-xl transition-all"

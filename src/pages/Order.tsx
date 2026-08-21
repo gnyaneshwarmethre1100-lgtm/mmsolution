@@ -15,6 +15,8 @@ import { useStore } from '../store/useStore';
 import { isGuestUser, guardOrderAction } from '../lib/authGuard';
 import { safeLocalStorageGet, safeLocalStorageSet } from '../lib/safeStorage';
 import { idbSaveItem } from '../lib/idbStorage';
+import { isUserBlocked } from '../lib/userStorage';
+import { BlockedCustomerNoticeModal } from '../components/BlockedCustomerNoticeModal';
 
 export default function Order() {
   const navigate = useNavigate();
@@ -504,8 +506,18 @@ export default function Order() {
     qrValue: (brandingType === 'MM Solution') ? 'MMSolution' : (restaurantName || 'MM_Solutions')
   };
 
+  const [isBlockedModalOpen, setIsBlockedModalOpen] = useState(false);
+  const isCustomerBlocked = isUserBlocked(user);
+
   const handleNext = (e: React.FormEvent) => {
     e.preventDefault();
+
+    // Check if customer is blocked from placing orders
+    if (isCustomerBlocked || isUserBlocked(phone) || (user?.email && isUserBlocked(user.email))) {
+      setIsBlockedModalOpen(true);
+      return;
+    }
+
     if (quantity < 48) {
       setActiveStep(1);
       highlightAndScrollTo('step-bottle-size-container', t.minMOQError);
@@ -588,6 +600,36 @@ export default function Order() {
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-8" id="order-studio-wrapper">
       
+      {/* Blocked Customer Order Studio Banner */}
+      {isCustomerBlocked && (
+        <div className="mb-5 bg-rose-50 border-2 border-rose-300 rounded-3xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-rose-950 shadow-md shadow-rose-500/10">
+          <div className="flex items-start sm:items-center gap-3.5">
+            <div className="w-10 h-10 rounded-2xl bg-rose-500/20 flex items-center justify-center text-rose-600 shrink-0">
+              <AlertCircle className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-sm font-black uppercase tracking-wider text-rose-900">
+                {language === 'en' ? 'Account Restricted from Placing Orders' : 'ಖಾತೆಯಿಂದ ಆರ್ಡರ್ ಮಾಡುವುದನ್ನು ನಿರ್ಬಂಧಿಸಲಾಗಿದೆ'}
+              </p>
+              <p className="text-xs text-rose-700 mt-0.5">
+                {language === 'en' 
+                  ? 'You are welcome to customize 3D bottles and explore catalog. To submit real orders, request an unblock from the administrator.' 
+                  : 'ನೀವು 3D ಬಾಟಲಿಗಳನ್ನು ಕಸ್ಟಮೈಸ್ ಮಾಡಬಹುದು. ಆರ್ಡರ್ ಮಾಡಲು ನಿರ್ವಾಹಕರಿಂದ ಅನುಮತಿ ಕೇಳಿ.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsBlockedModalOpen(true)}
+            className="shrink-0 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
+          >
+            {user?.unblock_request_status === 'pending'
+              ? (language === 'en' ? '⏳ Request Pending' : '⏳ ವಿನಂತಿ ಬಾಕಿ ಇದೆ')
+              : (language === 'en' ? 'Request Unblock' : 'ಅನ್‌ಬ್ಲಾಕ್ ಕೋರಿಕೆ')}
+          </button>
+        </div>
+      )}
+
       {/* Offline Status Alert Banner if disconnected */}
       {!isOnline && (
         <div className="mb-4 bg-amber-50 border border-amber-200/80 rounded-2xl p-3.5 flex items-center justify-between gap-3 text-amber-900 shadow-sm animate-fade-in">
@@ -732,7 +774,7 @@ export default function Order() {
                         <span>{missingFieldMsg || (language === 'en' ? 'Select date' : 'ದಿನಾಂಕ ಆರಿಸಿ')}</span>
                       </div>
                     )}
-                    <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1 flex items-center gap-1" htmlFor="input-required-date">
+                    <label className="block text-[13px] font-bold text-slate-500 uppercase tracking-wider mb-1 flex items-center gap-1" htmlFor="input-required-date">
                       <Calendar className="w-3 h-3 text-slate-900" />
                       {t.requiredDateLabel}
                     </label>
@@ -746,7 +788,7 @@ export default function Order() {
                          setRequiredDate(e.target.value);
                          if (missingFieldId === 'input-required-date') setMissingFieldId(null);
                        }}
-                       className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-slate-900 focus:outline-none font-bold text-slate-700 text-xs focus:bg-white transition-colors"
+                       className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-slate-900 focus:outline-none font-bold text-slate-700 text-[14px] focus:bg-white transition-colors"
                     />
                   </div>
                 </div>
@@ -855,9 +897,9 @@ export default function Order() {
                       <p className="text-[10px] text-slate-500">{t.otherBrandsSubtitle}</p>
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      {OTHER_BRANDS.map((brand) => (
+                      {OTHER_BRANDS.map((brand, bIdx) => (
                         <button
-                          key={brand.id}
+                          key={`brand-${brand.id || bIdx}-${bIdx}`}
                           type="button"
                           onClick={() => setSelectedOtherBrand(brand.id)}
                           className={`p-2.5 rounded-xl border text-left transition-all ${
@@ -1022,112 +1064,39 @@ export default function Order() {
                   </div>
                 </div>
 
-                {/* Compact Additional Business Details (Side-by-side grids) */}
-                <div className="bg-slate-50/70 p-3.5 rounded-2xl border border-slate-200 space-y-3">
-                  <h4 className="text-[12px] font-black text-slate-800 uppercase tracking-wider flex items-center gap-1">
-                    <Activity className="w-3.5 h-3.5 text-slate-700" />
-                    {t.extraDetailsTitle}
-                  </h4>
-                  
-                  {/* GSTIN & FSSAI Side-by-Side */}
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="block text-[9.5px] font-bold text-slate-600 uppercase mb-1" htmlFor="input-gstin">
-                        {t.gstinLabel}
-                      </label>
-                      <input 
-                        id="input-gstin"
-                        type="text" 
-                        value={gstin} 
-                        onChange={e => setGstin(e.target.value.toUpperCase())} 
-                        className="w-full bg-white px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900"
-                        placeholder="29AAAAA1111A1Z1"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[9.5px] font-bold text-slate-600 uppercase mb-1" htmlFor="input-fssai">
-                        {t.fssaiLabel}
-                      </label>
-                      <input 
-                        id="input-fssai"
-                        type="text" 
-                        value={fssai} 
-                        onChange={e => setFssai(e.target.value)} 
-                        className="w-full bg-white px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900"
-                        placeholder="11223344556677"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Accent Colors & Usage Side-by-Side */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="block text-[9.5px] font-bold text-slate-600 uppercase mb-1" htmlFor="input-colors">
-                        {t.colorPrefLabel}
-                      </label>
-                      <input 
-                        id="input-colors"
-                        type="text" 
-                        value={preferredAccentColor} 
-                        onChange={e => setPreferredAccentColor(e.target.value)} 
-                        className="w-full bg-white px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900"
-                        placeholder="e.g. Gold & Black, Royal Blue"
-                      />
-                      <div className="flex flex-wrap gap-1 mt-1.5">
-                        {[
-                          { label: '🔱 Gold & Black', value: 'Gold and Black' },
-                          { label: '💙 Royal Blue', value: 'Royal Blue' },
-                          { label: '💚 Forest Green', value: 'Forest Green' }
-                        ].map(opt => (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            onClick={() => setPreferredAccentColor(opt.value)}
-                            className={`px-1.5 py-0.5 text-[9px] font-extrabold rounded border transition-all cursor-pointer ${
-                              preferredAccentColor === opt.value
-                                ? 'bg-slate-900 text-white border-slate-900'
-                                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-[9.5px] font-bold text-slate-600 uppercase mb-1" htmlFor="input-consumption">
-                        {t.dailyUsageLabel}
-                      </label>
-                      <input 
-                        id="input-consumption"
-                        type="text" 
-                        value={dailyConsumption} 
-                        onChange={e => setDailyConsumption(e.target.value)} 
-                        className="w-full bg-white px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900"
-                        placeholder="e.g. 100-200 bottles/day"
-                      />
-                      <div className="flex flex-wrap gap-1 mt-1.5">
-                        {[
-                          { label: '📦 50-100/day', value: '50-100 bottles/day' },
-                          { label: '📦 100-200/day', value: '100-200 bottles/day' },
-                          { label: '📦 200+/day', value: '200+ bottles/day' }
-                        ].map(opt => (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            onClick={() => setDailyConsumption(opt.value)}
-                            className={`px-1.5 py-0.5 text-[9px] font-extrabold rounded border transition-all cursor-pointer ${
-                              dailyConsumption === opt.value
-                                ? 'bg-slate-900 text-white border-slate-900'
-                                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                {/* Estimated Daily Bottle Consumption (Optional) */}
+                <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-2xs">
+                  <label className="block text-[11px] font-bold text-slate-900 uppercase tracking-wider mb-1 flex items-center gap-1" htmlFor="input-consumption">
+                    <Activity className="w-3 h-3 text-slate-900" />
+                    {t.dailyUsageLabel}
+                  </label>
+                  <input 
+                    id="input-consumption"
+                    type="text" 
+                    value={dailyConsumption} 
+                    onChange={e => setDailyConsumption(e.target.value)} 
+                    className="w-full bg-slate-50 px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 text-xs font-bold text-slate-900 focus:bg-white transition-colors"
+                    placeholder="e.g. 100–200 bottles/day"
+                  />
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    {[
+                      { label: '📦 50–100/day', value: '50-100 bottles/day' },
+                      { label: '📦 100–200/day', value: '100-200 bottles/day' },
+                      { label: '📦 200+/day', value: '200+ bottles/day' }
+                    ].map(opt => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setDailyConsumption(opt.value)}
+                        className={`px-2 py-1 text-[10px] font-bold rounded-lg border transition-all cursor-pointer ${
+                          dailyConsumption === opt.value
+                            ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
               </div>
@@ -1231,6 +1200,12 @@ export default function Order() {
 
         </div>
       </form>
+
+      {/* Blocked Customer Modal */}
+      <BlockedCustomerNoticeModal
+        isOpen={isBlockedModalOpen}
+        onClose={() => setIsBlockedModalOpen(false)}
+      />
 
     </div>
   );

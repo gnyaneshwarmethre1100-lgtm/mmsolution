@@ -14,6 +14,28 @@ export interface User {
   telegram_notifications?: boolean;
   telegram_chat_id?: string;
   preferred_notification_channel?: 'email' | 'telegram' | 'both';
+  // Block & Fraud Prevention Attributes
+  is_blocked?: boolean;
+  blocked_reason?: string;
+  blocked_at?: string;
+  unblock_request_status?: 'pending' | 'approved' | 'rejected' | 'none';
+  unblock_request_reason?: string;
+  unblock_requested_at?: string;
+}
+
+export interface UnblockRequest {
+  id: string;
+  user_id: string;
+  user_email: string;
+  user_phone: string;
+  user_name: string;
+  restaurant_name?: string;
+  reason: string;
+  status: 'pending' | 'approved' | 'rejected';
+  created_at: string;
+  reviewed_at?: string;
+  reviewed_by?: string;
+  admin_notes?: string;
 }
 
 export type OrderStatus = 'Pending' | 'Processing' | 'Label-Approval-Pending' | 'Printing' | 'Shipped' | 'Delivered';

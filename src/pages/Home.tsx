@@ -705,9 +705,9 @@ export default function Home() {
             </div>
 
             {/* Food Grade / BPA Free PET */}
-            <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/60 shadow-sm hover:shadow-md transition-all duration-300 group flex flex-col justify-between">
+            <div className="glass-panel p-3.5 sm:p-4 rounded-2xl shadow-3d-card hover:border-emerald-300 transition-all duration-300 group flex flex-col justify-between">
               <div>
-                <div className="w-9 h-9 bg-orange-50 rounded-full flex items-center justify-center mb-2 border border-orange-100 text-orange-600 group-hover:scale-105 transition-transform duration-300">
+                <div className="w-9 h-9 bg-emerald-500/10 rounded-full flex items-center justify-center mb-2 border border-emerald-200/80 text-emerald-600 group-hover:scale-105 transition-transform duration-300">
                   <Droplets className="w-4.5 h-4.5" />
                 </div>
                 <h3 className="text-xs sm:text-sm font-extrabold text-slate-950 tracking-tight mb-0.5">
@@ -717,11 +717,11 @@ export default function Home() {
                   {t.bpaDesc}
                 </p>
               </div>
-              <div className="mt-2.5 pt-2 border-t border-slate-50 flex items-center justify-between text-[10px] font-bold">
+              <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] font-bold">
                 <span className="text-slate-400 uppercase tracking-wider">
                   {language === 'en' ? 'PET 1 Recyclable' : 'PET 1 ರಿಸೈಕಲ್'}
                 </span>
-                <span className="text-orange-700 bg-orange-50 px-1.5 py-0.5 rounded-md border border-orange-100 text-[9.5px]">
+                <span className="text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md border border-emerald-200 text-[9.5px]">
                   {language === 'en' ? '100% Safe' : '೧೦೦% ಸುರಕ್ಷಿತ'}
                 </span>
               </div>

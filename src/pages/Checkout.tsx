@@ -9,10 +9,11 @@ import { MapPin, Navigation, Search, Loader2, Compass, AlertTriangle, CheckCircl
 import { generateQuotePDF } from '../lib/pdfGenerator';
 import { notifyNewOrder } from '../lib/notifications';
 import { saveOrderWithFallback, syncOfflineOrders } from '../lib/orderStorage';
-import { saveUserWithFallback, getRealUserEmail, findLocalUserByEmail } from '../lib/userStorage';
+import { saveUserWithFallback, getRealUserEmail, findLocalUserByEmail, isUserBlocked } from '../lib/userStorage';
 import { isGuestUser, guardOrderAction } from '../lib/authGuard';
 import { getPublicAppUrl } from '../lib/appUrl';
 import { safeLocalStorageGet, safeLocalStorageSet } from '../lib/safeStorage';
+import { BlockedCustomerNoticeModal } from '../components/BlockedCustomerNoticeModal';
 
 export default function Checkout() {
   const { state } = useLocation();
@@ -589,9 +590,17 @@ export default function Checkout() {
     }
   };
 
+  const [isBlockedModalOpen, setIsBlockedModalOpen] = useState(false);
+
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     
+    // Check if customer or identifier is blocked from ordering
+    if (isUserBlocked(user) || isUserBlocked(phone) || (email && isUserBlocked(email))) {
+      setIsBlockedModalOpen(true);
+      return;
+    }
+
     if (!name || !name.trim()) {
       highlightAndScrollTo('checkout-name-input', language === 'en' ? 'Please enter your contact name.' : 'ದಯವಿಟ್ಟು ನಿಮ್ಮ ಹೆಸರನ್ನು ನಮೂದಿಸಿ.');
       return;
@@ -1209,6 +1218,11 @@ export default function Checkout() {
           </div>
         </div>
       )}
+      {/* Blocked Customer Modal */}
+      <BlockedCustomerNoticeModal
+        isOpen={isBlockedModalOpen}
+        onClose={() => setIsBlockedModalOpen(false)}
+      />
     </div>
   );
 }

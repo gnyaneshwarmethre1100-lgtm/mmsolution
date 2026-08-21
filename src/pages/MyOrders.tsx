@@ -119,7 +119,15 @@ export default function MyOrders() {
           disableNetwork(db).catch(() => {});
         } catch (e) {}
       } finally {
-        const resultList = Array.from(combinedMap.values());
+        // Strict deduplication by unique ID
+        const orderMap = new Map<string, Order>();
+        Array.from(combinedMap.values()).forEach((o, idx) => {
+          const uniqueKey = o.id || o.order_id || `order-${idx}`;
+          if (!orderMap.has(uniqueKey)) {
+            orderMap.set(uniqueKey, { ...o, id: uniqueKey });
+          }
+        });
+        const resultList = Array.from(orderMap.values());
         resultList.sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
         setOrders(resultList);
         setLoading(false);
@@ -187,8 +195,8 @@ export default function MyOrders() {
         </div>
       ) : (
         <div className="space-y-4">
-          {orders.map((order) => (
-            <div key={order.id} className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+          {orders.map((order, idx) => (
+            <div key={`my-order-${order.id || order.order_id || idx}-${idx}`} className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="space-y-2">
                 <div className="flex items-center gap-3">
                   <span className="font-bold text-slate-900 dark:text-white">Order #{order.order_id}</span>

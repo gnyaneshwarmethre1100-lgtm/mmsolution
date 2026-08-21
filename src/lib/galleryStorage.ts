@@ -78,6 +78,18 @@ export async function hydrateGalleryPhotos(): Promise<OurWorkPhoto[]> {
       const snap = await getDocs(q);
       snap.forEach((docSnap) => {
         const data = docSnap.data();
+        let createdIso = new Date().toISOString();
+        if (data.created_at_iso && typeof data.created_at_iso === 'string') {
+          createdIso = data.created_at_iso;
+        } else if (data.created_at) {
+          if (typeof data.created_at === 'string') {
+            createdIso = data.created_at;
+          } else if (typeof data.created_at.toDate === 'function') {
+            createdIso = data.created_at.toDate().toISOString();
+          } else if (typeof data.created_at.seconds === 'number') {
+            createdIso = new Date(data.created_at.seconds * 1000).toISOString();
+          }
+        }
         const photo: OurWorkPhoto = {
           id: docSnap.id,
           url: data.url,
@@ -86,7 +98,7 @@ export async function hydrateGalleryPhotos(): Promise<OurWorkPhoto[]> {
           bottles: data.bottles || 'Custom Bottles',
           location: data.location || '',
           description: data.description || '',
-          created_at: data.created_at || new Date().toISOString(),
+          created_at: createdIso,
           created_by: data.created_by || 'admin'
         };
         localMap.set(docSnap.id, photo);
@@ -132,6 +144,7 @@ export async function saveGalleryPhotoWithFallback(
         location: fullPhoto.location || '',
         description: fullPhoto.description || '',
         created_at: serverTimestamp(),
+        created_at_iso: fullPhoto.created_at,
         created_by: fullPhoto.created_by
       });
     }).catch((err) => {

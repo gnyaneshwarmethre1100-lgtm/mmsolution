@@ -1,5 +1,5 @@
 import { initializeApp, setLogLevel } from 'firebase/app';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, disableNetwork, CACHE_SIZE_UNLIMITED } from 'firebase/firestore';
+import { getFirestore, disableNetwork } from 'firebase/firestore';
 import { getAuth } from 'firebase/auth';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -11,14 +11,7 @@ try {
 
 const app = initializeApp(firebaseConfig);
 
-export const db = initializeFirestore(app, {
-  localCache: persistentLocalCache({
-    tabManager: persistentMultipleTabManager(),
-    cacheSizeBytes: CACHE_SIZE_UNLIMITED
-  }),
-  experimentalAutoDetectLongPolling: true
-}, firebaseConfig.firestoreDatabaseId);
-
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const storage = getStorage(app);
 
