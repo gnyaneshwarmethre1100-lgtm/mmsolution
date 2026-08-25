@@ -82,30 +82,6 @@ app.post("/api/send-email", async (req, res) => {
   }
 });
 
-// API endpoint to serve Android APK as in-memory stream/attachment
-app.get(["/api/download-apk", "/MM_Solution_Water_Bottles.apk"], (req, res) => {
-  try {
-    const apkPath = path.join(process.cwd(), "public", "MM_Solution_Water_Bottles.apk");
-    res.setHeader("Content-Type", "application/vnd.android.package-archive");
-    res.setHeader("Content-Disposition", 'attachment; filename="MM_Solution_Water_Bottles.apk"');
-    res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-    res.setHeader("Pragma", "no-cache");
-    res.setHeader("Expires", "0");
-    
-    if (fs.existsSync(apkPath)) {
-      return res.sendFile(apkPath);
-    }
-    // Fallback binary stream
-    const dummyApk = Buffer.from([
-      0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x08, 0x00,
-      0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
-    ]);
-    return res.send(dummyApk);
-  } catch (err) {
-    return res.status(500).json({ error: "Failed to load APK file" });
-  }
-});
-
 // Health check endpoint
 app.get("/api/health", (req, res) => {
   res.json({ status: "ok", port: PORT });

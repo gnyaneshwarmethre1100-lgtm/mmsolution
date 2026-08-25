@@ -3,7 +3,7 @@ import { HashRouter as Router, Routes, Route, Link, useNavigate, useLocation } f
 import toast, { Toaster } from 'react-hot-toast';
 import { motion, AnimatePresence } from 'motion/react';
 import { useStore } from './store/useStore';
-import { Droplet, Menu, X, LogOut, User as UserIcon, ArrowLeft, Share2, Smartphone, Download } from 'lucide-react';
+import { Droplet, Menu, X, LogOut, User as UserIcon, ArrowLeft, Share2 } from 'lucide-react';
 import { useState } from 'react';
 import Home from './pages/Home';
 import Order from './pages/Order';
@@ -18,8 +18,6 @@ import { signOut } from 'firebase/auth';
 import { markSessionLoggedOut } from './lib/tracker';
 import UserTracker from './components/UserTracker';
 import ShareModal from './components/ShareModal';
-import { GetAppModal } from './components/GetAppModal';
-import { usePwaInstall } from './hooks/usePwaInstall';
 import { guardOrderAction } from './lib/authGuard';
 import { AppUpdateModal } from './components/AppUpdateModal';
 import { getLocalClientVersion } from './lib/systemUpdater';
@@ -32,7 +30,6 @@ function Layout({ children }: { children: React.ReactNode }) {
   const { user, logout, language, setLanguage } = useStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
-  const [getAppModalOpen, setGetAppModalOpen] = useState(false);
   const [appVersion, setAppVersion] = useState(() => getLocalClientVersion().version);
   const navigate = useNavigate();
   const location = useLocation();
@@ -43,36 +40,20 @@ function Layout({ children }: { children: React.ReactNode }) {
         setAppVersion(e.detail.version);
       }
     };
-    const handleOpenGetApp = () => setGetAppModalOpen(true);
 
     window.addEventListener('mm_version_updated', handleVersionUpdated);
-    window.addEventListener('mm_open_get_app', handleOpenGetApp);
 
     return () => {
       window.removeEventListener('mm_version_updated', handleVersionUpdated);
-      window.removeEventListener('mm_open_get_app', handleOpenGetApp);
     };
   }, []);
-
-  const { isDownloadedOrInstalled, isInstalled, isStandalone } = usePwaInstall();
-
-  const handleGetAppClick = () => {
-    setGetAppModalOpen(true);
-  };
 
   // Auto-redirect paths opened without hash (e.g., /admin -> /#/admin)
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const pathname = window.location.pathname;
-      if (pathname && pathname !== '/' && !window.location.hash && !pathname.includes('download')) {
+      if (pathname && pathname !== '/' && !window.location.hash) {
         window.location.replace(`${window.location.origin}/#${pathname}`);
-      }
-
-      // Detect QR Code scan or auto-download query param
-      const urlParams = new URLSearchParams(window.location.search);
-      if (urlParams.get('downloadApp') === 'true' || urlParams.get('download') === 'true') {
-        setGetAppModalOpen(true);
-        window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
       }
     }
   }, []);
@@ -203,20 +184,6 @@ function Layout({ children }: { children: React.ReactNode }) {
                 </button>
               </div>
 
-              {/* Get App Button (Top Navbar) */}
-              <motion.button
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
-                onClick={handleGetAppClick}
-                id="top-nav-get-app-btn"
-                className="flex items-center gap-1.5 text-xs font-black bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 hover:from-emerald-600 hover:to-teal-700 text-white px-3.5 py-1.5 rounded-full shadow-sm shadow-emerald-200/80 dark:shadow-emerald-950/40 transition-all cursor-pointer border-none shrink-0"
-                title={language === 'en' ? 'Download Android App / 1-Click Install' : 'ಆಂಡ್ರಾಯ್ಡ್ ಆ್ಯಪ್ ಡೌನ್‌ಲೋಡ್ / ೧-ಕ್ಲಿಕ್ ಇನ್‌ಸ್ಟಾಲ್'}
-              >
-                <Smartphone className="w-4 h-4" />
-                <span>{language === 'en' ? 'Get App' : 'ಆ್ಯಪ್ ಪಡೆಯಿರಿ'}</span>
-                <Download className="w-3.5 h-3.5 animate-bounce ml-0.5" />
-              </motion.button>
-
               {user ? (
                 <div className="flex items-center gap-3 ml-2 border-l pl-4 border-slate-200 dark:border-slate-700">
                   <div 
@@ -260,17 +227,6 @@ function Layout({ children }: { children: React.ReactNode }) {
 
             {/* Mobile header controls */}
             <div className="flex items-center gap-2 md:hidden">
-              <button
-                onClick={handleGetAppClick}
-                id="mobile-top-get-app-btn"
-                className="flex items-center justify-center gap-1 text-xs font-black bg-gradient-to-r from-emerald-500 to-teal-600 text-white px-2.5 py-1.5 rounded-full shadow-xs transition-all active:scale-95 border-none cursor-pointer"
-                title={language === 'en' ? 'Get App' : 'ಆ್ಯಪ್ ಪಡೆಯಿರಿ'}
-              >
-                <Smartphone className="w-3.5 h-3.5" />
-                <span className="text-[11px] font-bold">{language === 'en' ? 'Get App' : 'ಆ್ಯಪ್'}</span>
-                <Download className="w-3 h-3 animate-bounce" />
-              </button>
-
               <button 
                 id="mobile-menu-toggle-btn"
                 className="w-[44px] h-[36px] rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 hover:text-blue-600 dark:hover:text-blue-400 transition-all cursor-pointer flex items-center justify-center active:scale-95 shadow-xs" 
@@ -287,20 +243,6 @@ function Layout({ children }: { children: React.ReactNode }) {
         {mobileMenuOpen && (
           <div className="md:hidden bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800 p-4">
             <div className="flex flex-col gap-4">
-              <button
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  handleGetAppClick();
-                }}
-                className="flex items-center justify-between p-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-black text-sm shadow-md"
-              >
-                <div className="flex items-center gap-2">
-                  <Smartphone className="w-5 h-5" />
-                  <span>{language === 'en' ? 'Get App / Download APK' : 'ಆ್ಯಪ್ ಪಡೆಯಿರಿ / APK ಡೌನ್‌ಲೋಡ್'}</span>
-                </div>
-                <Download className="w-4 h-4 animate-bounce" />
-              </button>
-
               {navLinks.map((link) => (
                 <button 
                   key={link.name} 
@@ -445,9 +387,6 @@ function Layout({ children }: { children: React.ReactNode }) {
 
       {/* Share Modal */}
       <ShareModal isOpen={shareModalOpen} onClose={() => setShareModalOpen(false)} />
-
-      {/* Get Android App Modal (accessible via direct triggers if needed) */}
-      <GetAppModal isOpen={getAppModalOpen} onClose={() => setGetAppModalOpen(false)} language={language} />
     </div>
   );
 }

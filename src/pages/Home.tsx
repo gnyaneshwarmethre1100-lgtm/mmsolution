@@ -4,8 +4,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { 
   ArrowRight, Droplets, ShieldCheck, Truck, Phone, Instagram, 
   MessageSquare, Sparkles, Award, MapPin, QrCode, Check, 
-  ChevronRight, UploadCloud, Info, Eye, Layers, Heart, X,
-  Smartphone, Download, Zap
+  ChevronRight, UploadCloud, Info, Eye, Layers, Heart, X
 } from 'lucide-react';
 import { BottleMockup } from '../components/BottleMockup';
 import { TransparentBottlesPhoto } from '../components/TransparentBottlesPhoto';

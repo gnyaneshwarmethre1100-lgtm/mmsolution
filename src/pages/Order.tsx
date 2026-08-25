@@ -72,7 +72,7 @@ export default function Order() {
       statusWaiting: '✓ READY TO FINALIZE',
       infoNote: 'All water bottles manufactured use 100% medical-grade BPA-free transparent PET plastic, pre-filled with high-grade multi-stage micro-filtered mineral water.',
       minMOQError: 'Minimum order size is 48 bottles',
-      approveError: "Please make sure to fill in all the required restaurant details and required date.",
+      approveError: "Please make sure to fill in all the required restaurant details.",
       
       otherBrandsTitle: 'Choose Brand Style',
       otherBrandsSubtitle: 'Select any bottle type brand pattern for your order:',
@@ -133,7 +133,7 @@ export default function Order() {
       statusWaiting: '✓ ಸಿದ್ಧಪಡಿಸಲಾಗಿದೆ',
       infoNote: 'ತಯಾರಿಸಿದ ಎಲ್ಲಾ ನೀರಿನ ಬಾಟಲಿಗಳು 100% ವೈದ್ಯಕೀಯ ದರ್ಜೆಯ ಬಿಪಿಎ-ಮುಕ್ತ ಪಾರದರ್ಶಕ ಪಿಇಟಿ ಪ್ಲಾಸ್ಟಿಕ್ ಅನ್ನು ಬಳಸುತ್ತವೆ, ಜೊತೆಗೆ ಉತ್ತಮ ಗುಣಮಟ್ಟದ ಖನಿಜಯುಕ್ತ ನೀರನ್ನು ಬಳಸುತ್ತವೆ.',
       minMOQError: 'ಕನಿಷ್ಠ ಆರ್ಡರ್ ಪ್ರಮಾಣ 48 ಬಾಟಲಿಗಳು',
-      approveError: "ದಯವಿಟ್ಟು ನಿಮ್ಮ ವ್ಯವಹಾರದ ವಿವರಗಳು ಮತ್ತು ಅಗತ್ಯವಿರುವ ದಿನಾಂಕವನ್ನು ನಮೂದಿಸಿ.",
+      approveError: "ದಯವಿಟ್ಟು ನಿಮ್ಮ ವ್ಯವಹಾರದ ವಿವರಗಳನ್ನು ನಮೂದಿಸಿ.",
 
       otherBrandsTitle: 'ಬ್ರಾಂಡ್ ಶೈಲಿಯನ್ನು ಆರಿಸಿ',
       otherBrandsSubtitle: 'ನಿಮ್ಮ ಆರ್ಡರ್‌ಗಾಗಿ ಯಾವುದೇ ಬಾಟಲಿ ಪ್ರಕಾರದ ಬ್ರ್ಯಾಂಡ್ ಪ್ಯಾಟರ್ನ್ ಆಯ್ಕೆಮಾಡಿ:',
@@ -524,12 +524,6 @@ export default function Order() {
       return;
     }
 
-    if (!requiredDate) {
-      setActiveStep(1);
-      highlightAndScrollTo('input-required-date', language === 'en' ? 'Please select a required delivery date.' : 'ದಯವಿಟ್ಟು ಅಗತ್ಯವಿರುವ ದಿನಾಂಕವನ್ನು ಆರಿಸಿ.');
-      return;
-    }
-
     // Auto-mark design discussion as approved so customers can order directly
     if ((brandingType === 'MM Solution' || brandingType === 'Custom') && !hasDiscussed) {
       setHasDiscussed(true);
@@ -557,7 +551,7 @@ export default function Order() {
     const orderData = {
       size,
       quantity,
-      requiredDate,
+      requiredDate: requiredDate || new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
       brandingType: brandingType === 'Other Brand' ? `Other Brand - ${OTHER_BRANDS.find(b => b.id === selectedOtherBrand)?.name || selectedOtherBrand}` : brandingType,
       requireApproval: true,
       labelDetails: {
@@ -735,61 +729,34 @@ export default function Order() {
                   </div>
                 </div>
                 
-                {/* Side-by-Side Inputs for Quantity & Date */}
-                <div className="grid grid-cols-2 gap-3" id="qty-date-grid">
-                  <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-2xs relative" id="input-quantity-container">
-                    {missingFieldId === 'input-quantity' && (
-                      <div className="mb-2 p-1.5 bg-rose-600 text-white font-black text-[11px] rounded-lg flex items-center gap-1.5 animate-bounce shadow-md">
-                        <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-300" />
-                        <span>{missingFieldMsg || (language === 'en' ? 'Min 48 required' : 'ಕನಿಷ್ಠ 48 ಅಗತ್ಯವಿದೆ')}</span>
-                      </div>
-                    )}
-                    <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1 flex items-center gap-1" htmlFor="input-quantity">
-                      <Layers className="w-3 h-3 text-slate-900" />
-                      {t.qtyLabel}
-                    </label>
-                    <div className="relative">
-                      <input 
-                        id="input-quantity"
-                        type="number" 
-                        min="48" 
-                        value={quantity} 
-                        onChange={(e) => {
-                          setQuantity(Number(e.target.value));
-                          if (missingFieldId === 'input-quantity') setMissingFieldId(null);
-                        }}
-                        className="w-full pl-3 pr-12 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-slate-900 focus:outline-none font-extrabold text-slate-900 text-xs focus:bg-white transition-colors"
-                        required
-                      />
-                      <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">
-                        {language === 'en' ? 'Bottles' : 'ಬಾಟಲಿಗಳು'}
-                      </span>
+                {/* Bottle Quantity Input */}
+                <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs relative" id="input-quantity-container">
+                  {missingFieldId === 'input-quantity' && (
+                    <div className="mb-2 p-1.5 bg-rose-600 text-white font-black text-[11px] rounded-lg flex items-center gap-1.5 animate-bounce shadow-md">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+                      <span>{missingFieldMsg || (language === 'en' ? 'Min 48 required' : 'ಕನಿಷ್ಠ 48 ಅಗತ್ಯವಿದೆ')}</span>
                     </div>
-                  </div>
-                  
-                  <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-2xs relative" id="input-required-date-container">
-                    {missingFieldId === 'input-required-date' && (
-                      <div className="mb-2 p-1.5 bg-rose-600 text-white font-black text-[11px] rounded-lg flex items-center gap-1.5 animate-bounce shadow-md">
-                        <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-300" />
-                        <span>{missingFieldMsg || (language === 'en' ? 'Select date' : 'ದಿನಾಂಕ ಆರಿಸಿ')}</span>
-                      </div>
-                    )}
-                    <label className="block text-[13px] font-bold text-slate-500 uppercase tracking-wider mb-1 flex items-center gap-1" htmlFor="input-required-date">
-                      <Calendar className="w-3 h-3 text-slate-900" />
-                      {t.requiredDateLabel}
-                    </label>
+                  )}
+                  <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5 flex items-center gap-1" htmlFor="input-quantity">
+                    <Layers className="w-3.5 h-3.5 text-slate-900" />
+                    {t.qtyLabel}
+                  </label>
+                  <div className="relative">
                     <input 
-                       id="input-required-date"
-                       required
-                       type="date" 
-                       min={today}
-                       value={requiredDate}
-                       onChange={(e) => {
-                         setRequiredDate(e.target.value);
-                         if (missingFieldId === 'input-required-date') setMissingFieldId(null);
-                       }}
-                       className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-slate-900 focus:outline-none font-bold text-slate-700 text-[14px] focus:bg-white transition-colors"
+                      id="input-quantity"
+                      type="number" 
+                      min="48" 
+                      value={quantity} 
+                      onChange={(e) => {
+                        setQuantity(Number(e.target.value));
+                        if (missingFieldId === 'input-quantity') setMissingFieldId(null);
+                      }}
+                      className="w-full pl-3.5 pr-14 py-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-slate-900 focus:outline-none font-extrabold text-slate-900 text-sm focus:bg-white transition-colors"
+                      required
                     />
+                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 bg-slate-100 px-2 py-0.5 rounded">
+                      {language === 'en' ? 'Bottles' : 'ಬಾಟಲಿಗಳು'}
+                    </span>
                   </div>
                 </div>
               </div>

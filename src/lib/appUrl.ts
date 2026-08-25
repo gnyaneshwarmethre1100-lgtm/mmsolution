@@ -24,7 +24,3 @@ export function getPublicAppUrl(path: string = ''): string {
   return `${origin}${cleanPath}`;
 }
 
-export function getPublicDownloadUrl(): string {
-  return getPublicAppUrl('/?downloadApp=true');
-}
-
