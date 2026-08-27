@@ -6,7 +6,6 @@ import {defineConfig} from 'vite';
 export default defineConfig(() => {
   return {
     plugins: [react(), tailwindcss()],
-    optimizeDeps: { include: ['firebase/app', 'firebase/firestore', 'firebase/auth', 'firebase/storage'] },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

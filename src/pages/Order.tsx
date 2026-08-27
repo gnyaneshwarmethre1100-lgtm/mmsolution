@@ -185,6 +185,19 @@ export default function Order() {
   // Other brand selections
   const [selectedOtherBrand, setSelectedOtherBrand] = useState<string>('bisleri');
 
+  // Client input details - Initialize with user details if logged in
+  const [restaurantName, setRestaurantName] = useState<string>(user?.restaurant_name || '');
+  const [phone, setPhone] = useState<string>(user?.phone || '');
+  const [address, setAddress] = useState<string>(user?.address_line || '');
+  const [instagram, setInstagram] = useState<string>('');
+  const [isDetecting, setIsDetecting] = useState<boolean>(false);
+
+  // Network connection state detection
+  const [isOnline, setIsOnline] = useState<boolean>(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+
+  const [missingFieldId, setMissingFieldId] = useState<string | null>(null);
+  const [missingFieldMsg, setMissingFieldMsg] = useState<string>('');
+
   const OTHER_BRANDS = [
     { id: 'bisleri', name: 'Bisleri Style', icon: '🟢', desc: 'Classic green ribbed bottle presentation' },
     { id: 'sanrich', name: 'Sanrich Style', icon: '💧', desc: 'Premium custom design with deep elegant wave contours' },
@@ -212,13 +225,6 @@ export default function Order() {
   useEffect(() => {
     setHasDiscussed(false);
   }, [brandingType]);
-  
-  // Client input details - Initialize with user details if logged in
-  const [restaurantName, setRestaurantName] = useState<string>(user?.restaurant_name || '');
-  const [phone, setPhone] = useState<string>(user?.phone || '');
-  const [address, setAddress] = useState<string>(user?.address_line || '');
-  const [instagram, setInstagram] = useState<string>('');
-  const [isDetecting, setIsDetecting] = useState<boolean>(false);
 
   // Sync user details if user state updates
   useEffect(() => {
@@ -228,9 +234,6 @@ export default function Order() {
       if (!address && user.address_line) setAddress(user.address_line);
     }
   }, [user]);
-
-  // Network connection state detection
-  const [isOnline, setIsOnline] = useState<boolean>(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -267,9 +270,6 @@ export default function Order() {
     size, quantity, requiredDate, brandingType, selectedOtherBrand,
     restaurantName, phone, address, instagram, gstin, fssai, preferredAccentColor, dailyConsumption
   ]);
-
-  const [missingFieldId, setMissingFieldId] = useState<string | null>(null);
-  const [missingFieldMsg, setMissingFieldMsg] = useState<string>('');
 
   const highlightAndScrollTo = (elementId: string, message?: string) => {
     setMissingFieldId(elementId);

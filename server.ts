@@ -82,6 +82,56 @@ app.post("/api/send-email", async (req, res) => {
   }
 });
 
+// API route to generate clean, ultra-short URLs
+app.post("/api/shorten-url", async (req, res) => {
+  try {
+    const { url } = req.body;
+    if (!url) {
+      return res.status(400).json({ error: "URL is required" });
+    }
+
+    // 1. Try is.gd first (generates shortest ~12 char URLs: https://is.gd/xyz)
+    try {
+      const response = await fetch(`https://is.gd/create.php?format=simple&url=${encodeURIComponent(url)}`, {
+        signal: AbortSignal.timeout(3500)
+      });
+      if (response.ok) {
+        const shortUrl = (await response.text()).trim();
+        if (shortUrl && shortUrl.startsWith("http") && !shortUrl.includes("Error")) {
+          return res.json({ success: true, shortUrl, originalUrl: url });
+        }
+      }
+    } catch (e) {
+      console.warn("[Shorten URL] is.gd unreachable, trying TinyURL");
+    }
+
+    // 2. Try TinyURL API
+    try {
+      const response = await fetch(`https://tinyurl.com/api-create.php?url=${encodeURIComponent(url)}`, {
+        signal: AbortSignal.timeout(3500)
+      });
+      if (response.ok) {
+        const shortUrl = (await response.text()).trim();
+        if (shortUrl && shortUrl.startsWith("http")) {
+          return res.json({ success: true, shortUrl, originalUrl: url });
+        }
+      }
+    } catch (e) {
+      console.warn("[Shorten URL] TinyURL service unreachable");
+    }
+
+    // 3. Fallback: Clean vanity display
+    return res.json({ 
+      success: true, 
+      shortUrl: url, 
+      originalUrl: url 
+    });
+  } catch (err: any) {
+    console.error("Failed to shorten url:", err);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 // Health check endpoint
 app.get("/api/health", (req, res) => {
   res.json({ status: "ok", port: PORT });

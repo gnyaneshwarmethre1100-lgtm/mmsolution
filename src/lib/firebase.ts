@@ -1,5 +1,5 @@
-import { initializeApp, setLogLevel } from 'firebase/app';
-import { initializeFirestore, getFirestore, disableNetwork } from 'firebase/firestore';
+import { initializeApp, getApps, getApp, setLogLevel } from 'firebase/app';
+import { getFirestore, disableNetwork } from 'firebase/firestore';
 import { getAuth } from 'firebase/auth';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -9,9 +9,9 @@ try {
   setLogLevel('silent');
 } catch (e) {}
 
-const app = initializeApp(firebaseConfig);
+const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
 
-export const db = initializeFirestore(app, {}, firebaseConfig.firestoreDatabaseId);
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const storage = getStorage(app);
 

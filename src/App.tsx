@@ -322,7 +322,11 @@ function Layout({ children }: { children: React.ReactNode }) {
         )}
       </header>
 
-      <main className="flex-1">
+      {/* Responsive layout wrapper reset targeting Chrome & mobile viewport margin/padding consistency */}
+      <main 
+        id="main-content"
+        className="flex-1 w-full min-w-0 m-0 p-0 box-border relative isolate overflow-x-clip focus:outline-none"
+      >
         {children}
       </main>
 

@@ -34,12 +34,30 @@ html {
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
   scroll-behavior: smooth;
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
 }
 
 body {
   word-spacing: 0.01em;
   background-color: #f0f9ff;
   color: #0f172a;
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  overflow-x: hidden;
+}
+
+/* Chrome & WebKit Main Layout Container Reset */
+main,
+#main-content {
+  display: block;
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
 }
 
 /* ====================================================

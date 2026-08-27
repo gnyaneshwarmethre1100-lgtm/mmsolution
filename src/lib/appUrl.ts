@@ -11,7 +11,12 @@ export function getPublicAppUrl(path: string = ''): string {
     return 'https://mm.solution.com' + path;
   }
 
-  const origin = window.location.origin;
+  let origin = window.location.origin;
+
+  // If in dev container (ais-dev-*), automatically resolve the publicly shareable preview origin (ais-pre-*)
+  if (origin.includes('ais-dev-')) {
+    origin = origin.replace('ais-dev-', 'ais-pre-');
+  }
 
   if (!path) return origin;
 
