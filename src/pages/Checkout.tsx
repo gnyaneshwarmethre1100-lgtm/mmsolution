@@ -25,30 +25,18 @@ export default function Checkout() {
   const signUpEmail = getRealUserEmail(user);
 
   const [name, setName] = useState(state?.orderData?.labelDetails?.name || signUpName || '');
-  const [phone, setPhone] = useState(state?.orderData?.labelDetails?.phone || user?.phone || '');
-  const [restaurantName, setRestaurantName] = useState(state?.orderData?.labelDetails?.restaurantName || user?.restaurant_name || '');
-  const [address, setAddress] = useState(state?.orderData?.labelDetails?.address || user?.address_line || '');
-  const [pincode, setPincode] = useState(state?.orderData?.labelDetails?.pincode || user?.pincode || '');
+  const [phone, setPhone] = useState(state?.orderData?.labelDetails?.phone || '');
+  const [restaurantName, setRestaurantName] = useState(state?.orderData?.labelDetails?.restaurantName || '');
+  const [address, setAddress] = useState(state?.orderData?.labelDetails?.address || '');
+  const [pincode, setPincode] = useState(state?.orderData?.labelDetails?.pincode || '');
   const [email, setEmail] = useState(signUpEmail || (user?.email && !user.email.endsWith('@mmsolution.in') ? user.email : ''));
   const [isAutoPincode, setIsAutoPincode] = useState(false);
 
-  // Sync / auto-populate whenever user profile is updated or loaded
+  // Sync email/name if valid user profile exists
   useEffect(() => {
     if (user) {
-      if (!name && user.name && user.name !== 'Customer' && user.name !== 'Guest') {
+      if (!name && user.name && user.name !== 'Customer' && user.name !== 'Guest' && user.role !== 'admin') {
         setName(user.name);
-      }
-      if (!phone && user.phone) {
-        setPhone(user.phone);
-      }
-      if (!restaurantName && user.restaurant_name) {
-        setRestaurantName(user.restaurant_name);
-      }
-      if (!address && user.address_line) {
-        setAddress(user.address_line);
-      }
-      if (!pincode && user.pincode) {
-        setPincode(user.pincode);
       }
       const realEmail = getRealUserEmail(user) || getRealUserEmail(user.phone || '');
       if (realEmail && (!email || email.endsWith('@mmsolution.in'))) {

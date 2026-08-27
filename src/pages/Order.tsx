@@ -185,10 +185,10 @@ export default function Order() {
   // Other brand selections
   const [selectedOtherBrand, setSelectedOtherBrand] = useState<string>('bisleri');
 
-  // Client input details - Initialize with user details if logged in
-  const [restaurantName, setRestaurantName] = useState<string>(user?.restaurant_name || '');
-  const [phone, setPhone] = useState<string>(user?.phone || '');
-  const [address, setAddress] = useState<string>(user?.address_line || '');
+  // Client input details - initialized completely empty
+  const [restaurantName, setRestaurantName] = useState<string>('');
+  const [phone, setPhone] = useState<string>('');
+  const [address, setAddress] = useState<string>('');
   const [instagram, setInstagram] = useState<string>('');
   const [isDetecting, setIsDetecting] = useState<boolean>(false);
 
@@ -225,15 +225,6 @@ export default function Order() {
   useEffect(() => {
     setHasDiscussed(false);
   }, [brandingType]);
-
-  // Sync user details if user state updates
-  useEffect(() => {
-    if (user) {
-      if (!phone && user.phone) setPhone(user.phone);
-      if (!restaurantName && user.restaurant_name) setRestaurantName(user.restaurant_name);
-      if (!address && user.address_line) setAddress(user.address_line);
-    }
-  }, [user]);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
