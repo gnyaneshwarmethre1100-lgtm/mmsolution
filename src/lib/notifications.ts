@@ -86,7 +86,7 @@ export async function notifyNewOrder(orderId: string, orderData: any) {
     itemsText += ` - ${paperType} (${thickness}, ${lamination}) x${quantity} (₹${price})\n`;
   });
 
-  const totalAmount = items.reduce((sum: number, item: any) => sum + (item.price || 0), 0) || (orderData.quantity ? orderData.quantity * 10 : 0);
+  const totalAmount = orderData.total_amount || orderData.totalAmount || items.reduce((sum: number, item: any) => sum + (item.price || 0), 0) || (orderData.boxes ? ((orderData.boxes * 100) - 0.01) : 0);
 
   // 1. ADMIN EMAIL TEMPLATE
   const adminHtml = `

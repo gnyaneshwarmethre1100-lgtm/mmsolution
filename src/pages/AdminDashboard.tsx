@@ -6,7 +6,7 @@ import { Order, User, OurWorkPhoto, UnblockRequest } from '../types';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { 
-  Lock, ShieldCheck, RefreshCw, Zap, QrCode, ShieldAlert
+  Lock, ShieldCheck, RefreshCw, Zap, QrCode
 } from 'lucide-react';
 import { notifyStatusUpdate } from '../lib/notifications';
 import { getLocalOrders, saveLocalOrder, hydrateOrdersFromIndexedDB, syncOfflineOrders } from '../lib/orderStorage';
@@ -17,7 +17,7 @@ import {
 } from '../lib/userStorage';
 import { hydrateGalleryPhotos } from '../lib/galleryStorage';
 import { AdminSignInDetailsModal } from '../components/AdminSignInDetailsModal';
-import { registerAdminSession, listenAdminSessionConcurrency, getLocalAdminSessionToken, clearAdminSession } from '../lib/adminSession';
+import { registerAdminSession, getLocalAdminSessionToken, clearAdminSession } from '../lib/adminSession';
 import { getPublicAppUrl } from '../lib/appUrl';
 import { AdminSystemRepairModal } from '../components/AdminSystemRepairModal';
 import { getLocalClientVersion } from '../lib/systemUpdater';
@@ -28,16 +28,14 @@ import { OrderTable } from '../components/admin/OrderTable';
 import { UserManagementTab } from '../components/admin/UserManagementTab';
 import { GalleryManager } from '../components/admin/GalleryManager';
 import { AnalyticsTab } from '../components/admin/AnalyticsTab';
+import { StatementBillsTab } from '../components/admin/StatementBillsTab';
+import { STATEMENT_BILLS, convertStatementBillsToOrders } from '../data/statementBillsData';
 
 export default function AdminDashboard() {
-  const { user, language, logout } = useStore();
+  const { user, language } = useStore();
   const navigate = useNavigate();
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
-
-  // Single Device Admin Concurrency State
-  const [loggedOutByOtherDeviceModalOpen, setLoggedOutByOtherDeviceModalOpen] = useState(false);
-  const [otherDeviceLoginInfo, setOtherDeviceLoginInfo] = useState<{ newDevice?: string; time?: string } | null>(null);
 
   // System Auto-Repair & Hot Update State
   const [systemRepairModalOpen, setSystemRepairModalOpen] = useState(false);
@@ -52,9 +50,18 @@ export default function AdminDashboard() {
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
 
   // Tab and Locked status controls
-  const [activeTab, setActiveTab] = useState<'orders' | 'users' | 'analytics' | 'gallery'>('orders');
+  const [activeTab, setActiveTab] = useState<'orders' | 'bills' | 'users' | 'analytics' | 'gallery'>('orders');
   const [analyticsUnlocked, setAnalyticsUnlocked] = useState(false);
   const [unlockPassword, setUnlockPassword] = useState('');
+
+  // Generated orders from statement credited transactions
+  const statementOrders = React.useMemo(() => convertStatementBillsToOrders(), []);
+  const allAdminOrders = React.useMemo(() => {
+    const map = new Map<string, Order>();
+    statementOrders.forEach(so => map.set(so.id, so));
+    orders.forEach(lo => map.set(lo.id, lo));
+    return Array.from(map.values());
+  }, [orders, statementOrders]);
 
   // Gallery / Our Work photos state
   const [galleryPhotos, setGalleryPhotos] = useState<OurWorkPhoto[]>([]);
@@ -157,7 +164,7 @@ export default function AdminDashboard() {
   };
 
   // Auto-lock immediately whenever moving away from The Control Room tab or switching sections
-  const handleTabChange = (newTab: 'orders' | 'users' | 'analytics' | 'gallery') => {
+  const handleTabChange = (newTab: 'orders' | 'bills' | 'users' | 'analytics' | 'gallery') => {
     if (activeTab === 'analytics' && newTab !== 'analytics') {
       setAnalyticsUnlocked(false);
       setUnlockPassword('');
@@ -325,19 +332,7 @@ export default function AdminDashboard() {
     if (!getLocalAdminSessionToken()) {
       registerAdminSession(user.email || 'admin@mmsolution.com');
     }
-
-    // Subscribe to concurrent login listener across devices
-    const unsubscribeSession = listenAdminSessionConcurrency((details) => {
-      setOtherDeviceLoginInfo(details);
-      setLoggedOutByOtherDeviceModalOpen(true);
-      clearAdminSession();
-      logout();
-    });
-
-    return () => {
-      unsubscribeSession();
-    };
-  }, [user?.role, user?.email, navigate, logout]);
+  }, [user?.role, user?.email, navigate]);
 
   useEffect(() => {
     if (user?.role !== 'admin') {
@@ -961,7 +956,22 @@ export default function AdminDashboard() {
             <span className="text-sm">📦</span>
             <span>{language === 'en' ? 'Order Management' : 'ಆರ್ಡರ್ ನಿರ್ವಹಣೆ'}</span>
             <span className="text-[10px] bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full font-extrabold">
-              {orders.length}
+              {allAdminOrders.length}
+            </span>
+          </button>
+
+          <button
+            onClick={() => handleTabChange('bills')}
+            className={`pb-2.5 sm:pb-3 border-b-2 transition-all cursor-pointer flex items-center gap-1.5 shrink-0 text-xs sm:text-sm font-bold ${
+              activeTab === 'bills' 
+                ? 'border-blue-600 text-blue-600 font-extrabold' 
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <span className="text-sm">🧾</span>
+            <span>{language === 'en' ? 'Statement Bills' : 'ಸ್ಟೇಟ್‌ಮೆಂಟ್ ಬಿಲ್‌ಗಳು'}</span>
+            <span className="text-[10px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-extrabold">
+              {STATEMENT_BILLS.length}
             </span>
           </button>
 
@@ -1035,20 +1045,22 @@ export default function AdminDashboard() {
       </div>
 
       {/* Render Subcomponents based on activeTab */}
-      {activeTab === 'users' ? (
+      {activeTab === 'bills' ? (
+        <StatementBillsTab language={language} />
+      ) : activeTab === 'users' ? (
         <UserManagementTab
           mergedUsersList={mergedUsersList}
           unblockRequests={unblockRequests}
           setUnblockRequests={setUnblockRequests}
           setRegisteredUsers={setRegisteredUsers}
           language={language}
-          orders={orders}
+          orders={allAdminOrders}
           handleTabChange={handleTabChange}
           setOrderSearchQuery={setOrderSearchQuery}
         />
       ) : activeTab === 'orders' ? (
         <OrderTable
-          orders={orders}
+          orders={allAdminOrders}
           language={language}
           user={user}
           updateStatus={updateStatus}
@@ -1094,40 +1106,6 @@ export default function AdminDashboard() {
         language={language}
         onUpdateCompleted={(newV) => setCurrentSystemVersion(newV)}
       />
-
-      {/* Concurrent Device Admin Logged Out Modal */}
-      {loggedOutByOtherDeviceModalOpen && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl border border-red-200 text-center space-y-4 animate-scale-up">
-            <div className="w-16 h-16 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto shadow-inner">
-              <ShieldAlert className="w-8 h-8" />
-            </div>
-            <h3 className="text-xl font-extrabold text-slate-900">
-              {language === 'en' ? 'Admin Device Limit Reached' : 'ಅಡ್ಮಿನ್ ಸಾಧನಗಳ ಮಿತಿ ತಲುಪಿದೆ'}
-            </h3>
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              {language === 'en'
-                ? 'Your admin dashboard session on this device was closed because the maximum limit of 3 concurrent admin devices was reached when another device logged in.'
-                : 'ನಿಮ್ಮ ಅಡ್ಮಿನ್ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್ ಗರಿಷ್ಠ 3 ಸಾಧನಗಳ ಮಿತಿಯನ್ನು ತಲುಪಿದೆ. ಮತ್ತೊಂದು ಸಾಧನದಲ್ಲಿ ಲಾಗಿನ್ ಆದ ಕಾರಣ ಹಳೆಯ ಸೆಶನ್ ಮುಕ್ತಾಯಗೊಂಡಿದೆ.'}
-            </p>
-            {otherDeviceLoginInfo?.time && (
-              <div className="p-3 bg-slate-50 rounded-xl text-[11px] text-slate-500 font-mono">
-                {language === 'en' ? 'Active on new device since:' : 'ಹೊಸ ಸಾಧನದಲ್ಲಿ ಲಾಗಿನ್ ಸಮಯ:'}{' '}
-                {new Date(otherDeviceLoginInfo.time).toLocaleTimeString()}
-              </div>
-            )}
-            <button
-              onClick={() => {
-                setLoggedOutByOtherDeviceModalOpen(false);
-                navigate('/auth?mode=login', { replace: true });
-              }}
-              className="w-full py-3.5 px-6 rounded-xl font-extrabold text-sm text-white bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 shadow-lg shadow-red-500/25 transition-all cursor-pointer"
-            >
-              {language === 'en' ? 'Go to Login' : 'ಲಾಗಿನ್‌ಗೆ ಹೋಗಿ'}
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Admin Sign-In & Credentials Directory Inspector Modal */}
       <AdminSignInDetailsModal

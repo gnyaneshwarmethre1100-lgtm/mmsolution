@@ -45,6 +45,7 @@ export interface OrderItem {
   id: string;
   bottle_size: BottleSize;
   quantity: number;
+  boxes?: number;
 }
 
 export interface Order {
@@ -53,6 +54,7 @@ export interface Order {
   user_id: string | null;
   status: OrderStatus;
   total_amount: number;
+  boxes?: number;
   payment_method: string;
   payment_status: string;
   items: OrderItem[];
@@ -106,5 +108,17 @@ export interface OurWorkPhoto {
   description?: string;
   created_at: string;
   created_by?: string;
+}
+
+export interface StatementBill {
+  id: string;
+  invoiceNumber: string;
+  date: string;
+  customerName: string;
+  amount: number;
+  boxes: number;
+  paymentMethod: string;
+  paymentStatus: string;
+  itemDescription: string;
 }
 

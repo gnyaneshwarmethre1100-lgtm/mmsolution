@@ -17,6 +17,13 @@ import { safeLocalStorageGet, safeLocalStorageSet } from '../lib/safeStorage';
 import { idbSaveItem } from '../lib/idbStorage';
 import { isUserBlocked } from '../lib/userStorage';
 import { BlockedCustomerNoticeModal } from '../components/BlockedCustomerNoticeModal';
+import { 
+  calculateStatementBillAmount, 
+  bottlesToBoxes, 
+  boxesToBottles, 
+  STATEMENT_BILL_RATE_PER_BOX, 
+  formatINR 
+} from '../lib/statementPricing';
 
 export default function Order() {
   const navigate = useNavigate();
@@ -29,7 +36,7 @@ export default function Order() {
       studioTitle: 'Water Bottle Order Studio',
       studioSubtitle: 'Configure your bottle size, quantity, and branding. All label designs are professionally crafted by MM Solutions to prevent errors.',
       sizeQtyTitle: 'Bottle Size & Quantity',
-      qtyLabel: 'Total Quantity (Individual Bottles - Minimum MOQ: 48)',
+      qtyLabel: 'Boxes & Total Quantity (Official Bill Statement Rate: ₹99.99 / Box)',
       requiredDateLabel: 'Required Date',
       brandingTypeTitle: 'Branding Type Selection',
       
@@ -71,7 +78,7 @@ export default function Order() {
       statusApproved: '✓ DESIGNED BY US',
       statusWaiting: '✓ READY TO FINALIZE',
       infoNote: 'All water bottles manufactured use 100% medical-grade BPA-free transparent PET plastic, pre-filled with high-grade multi-stage micro-filtered mineral water.',
-      minMOQError: 'Minimum order size is 48 bottles',
+      minMOQError: 'Please order at least 1 box (12 bottles)',
       approveError: "Please make sure to fill in all the required restaurant details.",
       
       otherBrandsTitle: 'Choose Brand Style',
@@ -90,7 +97,7 @@ export default function Order() {
       studioTitle: 'ನೀರಿನ ಬಾಟಲಿ ಆರ್ಡರ್ ಸ್ಟುಡಿಯೋ',
       studioSubtitle: 'ನಿಮ್ಮ ಬಾಟಲ್ ಗಾತ್ರ, ಪ್ರಮಾಣ ಮತ್ತು ಬ್ರ್ಯಾಂಡಿಂಗ್ ಪ್ರಕಾರವನ್ನು ಆರಿಸಿ. ಎಲ್ಲಾ ವಿನ್ಯಾಸಗಳನ್ನು ನಮ್ಮ ತಂಡವು ವೃತ್ತಿಪರವಾಗಿ ಸಿದ್ಧಪಡಿಸುತ್ತದೆ.',
       sizeQtyTitle: 'ಬಾಟಲ್ ಗಾತ್ರ ಮತ್ತು ಪ್ರಮಾಣ',
-      qtyLabel: 'ಒಟ್ಟು ಪ್ರಮಾಣ (ವೈಯಕ್ತಿಕ ಬಾಟಲಿಗಳು - ಕನಿಷ್ಠ MOQ: 48)',
+      qtyLabel: 'ಬಾಕ್ಸ್‌ಗಳು ಮತ್ತು ಒಟ್ಟು ಪ್ರಮಾಣ (ದರ: ₹99.99 / ಬಾಕ್ಸ್)',
       requiredDateLabel: 'ಅಗತ್ಯವಿರುವ ದಿನಾಂಕ',
       brandingTypeTitle: 'ಬ್ರ್ಯಾಂಡಿಂಗ್ ಪ್ರಕಾರದ ಆಯ್ಕೆ',
       
@@ -132,7 +139,7 @@ export default function Order() {
       statusApproved: '✓ ನಮ್ಮ ತಂಡದ ವಿನ್ಯಾಸ',
       statusWaiting: '✓ ಸಿದ್ಧಪಡಿಸಲಾಗಿದೆ',
       infoNote: 'ತಯಾರಿಸಿದ ಎಲ್ಲಾ ನೀರಿನ ಬಾಟಲಿಗಳು 100% ವೈದ್ಯಕೀಯ ದರ್ಜೆಯ ಬಿಪಿಎ-ಮುಕ್ತ ಪಾರದರ್ಶಕ ಪಿಇಟಿ ಪ್ಲಾಸ್ಟಿಕ್ ಅನ್ನು ಬಳಸುತ್ತವೆ, ಜೊತೆಗೆ ಉತ್ತಮ ಗುಣಮಟ್ಟದ ಖನಿಜಯುಕ್ತ ನೀರನ್ನು ಬಳಸುತ್ತವೆ.',
-      minMOQError: 'ಕನಿಷ್ಠ ಆರ್ಡರ್ ಪ್ರಮಾಣ 48 ಬಾಟಲಿಗಳು',
+      minMOQError: 'ದಯವಿಟ್ಟು ಕನಿಷ್ಠ 1 ಬಾಕ್ಸ್ (12 ಬಾಟಲಿಗಳು) ಆರ್ಡರ್ ಮಾಡಿ',
       approveError: "ದಯವಿಟ್ಟು ನಿಮ್ಮ ವ್ಯವಹಾರದ ವಿವರಗಳನ್ನು ನಮೂದಿಸಿ.",
 
       otherBrandsTitle: 'ಬ್ರಾಂಡ್ ಶೈಲಿಯನ್ನು ಆರಿಸಿ',
@@ -157,8 +164,22 @@ export default function Order() {
   // Form states
   const [activeStep, setActiveStep] = useState<number>(1);
   const [size, setSize] = useState<BottleSize>(sizeFromQuery);
-  const [quantity, setQuantity] = useState<number>(48); // Start at minimum MOQ 48
+  const initialBoxes = location.state?.orderData?.boxes || 1;
+  const [boxes, setBoxes] = useState<number>(initialBoxes);
+  const [quantity, setQuantity] = useState<number>(location.state?.orderData?.quantity || boxesToBottles(initialBoxes));
   const [requiredDate, setRequiredDate] = useState<string>('');
+
+  const handleBoxesChange = (newBoxes: number) => {
+    const validBoxes = Math.max(1, Math.round(Number(newBoxes) || 1));
+    setBoxes(validBoxes);
+    setQuantity(boxesToBottles(validBoxes));
+  };
+
+  const handleBottlesChange = (newBottles: number) => {
+    const val = Math.max(1, Number(newBottles) || 1);
+    setQuantity(val);
+    setBoxes(bottlesToBoxes(val));
+  };
   
   // Set up brandingType states - Supporting MM Solution, Custom, Barely, and Other Brand
   const [brandingType, setBrandingType] = useState<'MM Solution' | 'Custom' | 'Barely' | 'Other Brand'>(() => {
@@ -509,7 +530,7 @@ export default function Order() {
       return;
     }
 
-    if (quantity < 48) {
+    if (quantity < 12 || boxes < 1) {
       setActiveStep(1);
       highlightAndScrollTo('step-bottle-size-container', t.minMOQError);
       return;
@@ -538,10 +559,16 @@ export default function Order() {
       return;
     }
     
-    // Package data to match Checkout's expected formats
+    // Package data to match Checkout's expected formats with Statement Bill pricing
+    const currentBoxes = Math.max(1, boxes || bottlesToBoxes(quantity));
+    const totalBillAmount = calculateStatementBillAmount(currentBoxes);
+
     const orderData = {
       size,
       quantity,
+      boxes: currentBoxes,
+      ratePerBox: STATEMENT_BILL_RATE_PER_BOX,
+      totalAmount: totalBillAmount,
       requiredDate: requiredDate || new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
       brandingType: brandingType === 'Other Brand' ? `Other Brand - ${OTHER_BRANDS.find(b => b.id === selectedOtherBrand)?.name || selectedOtherBrand}` : brandingType,
       requireApproval: true,
@@ -720,34 +747,142 @@ export default function Order() {
                   </div>
                 </div>
                 
-                {/* Bottle Quantity Input */}
-                <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs relative" id="input-quantity-container">
+                {/* Box & Bottle Quantity with Statement Pricing */}
+                <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs relative space-y-3" id="input-quantity-container">
                   {missingFieldId === 'input-quantity' && (
                     <div className="mb-2 p-1.5 bg-rose-600 text-white font-black text-[11px] rounded-lg flex items-center gap-1.5 animate-bounce shadow-md">
                       <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-300" />
-                      <span>{missingFieldMsg || (language === 'en' ? 'Min 48 required' : 'ಕನಿಷ್ಠ 48 ಅಗತ್ಯವಿದೆ')}</span>
+                      <span>{missingFieldMsg || (language === 'en' ? 'At least 1 box required' : 'ಕನಿಷ್ಠ 1 ಬಾಕ್ಸ್ ಅಗತ್ಯವಿದೆ')}</span>
                     </div>
                   )}
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5 flex items-center gap-1" htmlFor="input-quantity">
-                    <Layers className="w-3.5 h-3.5 text-slate-900" />
-                    {t.qtyLabel}
-                  </label>
-                  <div className="relative">
-                    <input 
-                      id="input-quantity"
-                      type="number" 
-                      min="48" 
-                      value={quantity} 
-                      onChange={(e) => {
-                        setQuantity(Number(e.target.value));
-                        if (missingFieldId === 'input-quantity') setMissingFieldId(null);
-                      }}
-                      className="w-full pl-3.5 pr-14 py-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-slate-900 focus:outline-none font-extrabold text-slate-900 text-sm focus:bg-white transition-colors"
-                      required
-                    />
-                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 bg-slate-100 px-2 py-0.5 rounded">
-                      {language === 'en' ? 'Bottles' : 'ಬಾಟಲಿಗಳು'}
+
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1">
+                      <Layers className="w-3.5 h-3.5 text-blue-600" />
+                      {t.qtyLabel}
+                    </label>
+                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/60 px-2 py-0.5 rounded-full">
+                      ₹99.99 / Box
                     </span>
+                  </div>
+
+                  {/* Quick Select Preset Buttons */}
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                    {[
+                      { b: 1, label: '1 Box', btls: 12, amt: '₹99.99' },
+                      { b: 2, label: '2 Boxes', btls: 24, amt: '₹199.99' },
+                      { b: 3, label: '3 Boxes', btls: 36, amt: '₹299.99' },
+                      { b: 5, label: '5 Boxes', btls: 60, amt: '₹499.99' },
+                      { b: 10, label: '10 Boxes', btls: 120, amt: '₹999.99' },
+                      { b: 20, label: '20 Boxes', btls: 240, amt: '₹1999.99' },
+                    ].map(preset => {
+                      const isSelected = boxes === preset.b;
+                      return (
+                        <button
+                          key={preset.b}
+                          type="button"
+                          onClick={() => handleBoxesChange(preset.b)}
+                          className={`p-2 rounded-lg text-left transition-all border text-xs cursor-pointer ${
+                            isSelected
+                              ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                              : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          <div className="font-extrabold text-[11px] leading-tight">{preset.label}</div>
+                          <div className={`text-[9px] font-medium leading-tight ${isSelected ? 'text-blue-100' : 'text-slate-400'}`}>
+                            {preset.btls} Btls
+                          </div>
+                          <div className={`text-[10px] font-black mt-0.5 ${isSelected ? 'text-white' : 'text-blue-600'}`}>
+                            {preset.amt}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Dual Custom Inputs for Boxes and Bottles */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                    <div className="relative">
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1" htmlFor="input-boxes">
+                        {language === 'en' ? 'Box Quantity (Any Count)' : 'ಬಾಕ್ಸ್ ಪ್ರಮಾಣ (ಯಾವುದೇ ಸಂಖ್ಯೆ)'}
+                      </label>
+                      <div className="relative flex items-center">
+                        <button
+                          type="button"
+                          onClick={() => handleBoxesChange(boxes - 1)}
+                          disabled={boxes <= 1}
+                          className="absolute left-1 z-10 w-7 h-7 rounded bg-slate-200 hover:bg-slate-300 disabled:opacity-40 flex items-center justify-center font-black text-slate-700 text-sm"
+                        >
+                          -
+                        </button>
+                        <input
+                          id="input-boxes"
+                          type="number"
+                          min="1"
+                          value={boxes}
+                          onChange={(e) => handleBoxesChange(Number(e.target.value))}
+                          className="w-full text-center px-9 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-none font-black text-slate-900 text-sm focus:bg-white"
+                          required
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleBoxesChange(boxes + 1)}
+                          className="absolute right-1 z-10 w-7 h-7 rounded bg-slate-200 hover:bg-slate-300 flex items-center justify-center font-black text-slate-700 text-sm"
+                        >
+                          +
+                        </button>
+                      </div>
+                      <span className="block text-[9.5px] text-slate-400 mt-0.5 text-center">
+                        {language === 'en' ? 'Boxes (12 bottles/box)' : 'ಬಾಕ್ಸ್‌ಗಳು (12 ಬಾಟಲಿಗಳು/ಬಾಕ್ಸ್)'}
+                      </span>
+                    </div>
+
+                    <div className="relative">
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1" htmlFor="input-quantity">
+                        {language === 'en' ? 'Total Individual Bottles' : 'ಒಟ್ಟು ಬಾಟಲಿಗಳು'}
+                      </label>
+                      <div className="relative">
+                        <input 
+                          id="input-quantity"
+                          type="number" 
+                          min="12" 
+                          value={quantity} 
+                          onChange={(e) => handleBottlesChange(Number(e.target.value))}
+                          className="w-full pl-3 pr-14 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-none font-black text-slate-900 text-sm focus:bg-white transition-colors"
+                          required
+                        />
+                        <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">
+                          {language === 'en' ? 'Bottles' : 'ಬಾಟಲಿಗಳು'}
+                        </span>
+                      </div>
+                      <span className="block text-[9.5px] text-slate-400 mt-0.5 text-center">
+                        ≈ {(quantity / 12).toFixed(1)} {language === 'en' ? 'boxes calculated' : 'ಲೆಕ್ಕಹಾಕಿದ ಬಾಕ್ಸ್‌ಗಳು'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Statement Bill Live Price Summary Card */}
+                  <div className="bg-gradient-to-r from-blue-50 via-slate-50 to-blue-50 border border-blue-200/70 rounded-xl p-2.5 flex items-center justify-between">
+                    <div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                        <p className="text-[11px] font-bold text-slate-800">
+                          {language === 'en' ? 'Statement Bill Calculation:' : 'ಬಿಲ್ ಲೆಕ್ಕಾಚಾರ:'}
+                        </p>
+                      </div>
+                      <p className="text-[10px] text-slate-500 mt-0.5">
+                        {boxes} {boxes > 1 ? 'Boxes' : 'Box'} × ₹99.99 = <strong className="text-slate-900">{formatINR(calculateStatementBillAmount(boxes))}</strong>
+                      </p>
+                    </div>
+
+                    <div className="text-right">
+                      <div className="text-[10px] uppercase tracking-wider font-bold text-slate-400">
+                        {language === 'en' ? 'Total Payable' : 'ಒಟ್ಟು ಪಾವತಿ'}
+                      </div>
+                      <div className="text-base font-black text-blue-700">
+                        {formatINR(calculateStatementBillAmount(boxes))}
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>

@@ -158,7 +158,7 @@ export default function MyOrders() {
         deliveryAddress: order.customer_details?.address || user?.address_line || '',
         pincode: order.customer_details?.pincode || user?.pincode || '',
         bottleSize: order.items?.[0]?.bottle_size || (order as any).bottle_size || '500ml',
-        quantity: order.items?.[0]?.quantity || (order as any).quantity || 48,
+        quantity: order.items?.[0]?.quantity || (order as any).quantity || 12,
         brandingType: order.branding?.type || 'Custom',
         requiredDate: order.required_date || '',
         capColor: (order as any).label_details?.capColor || 'Standard Blue',
@@ -209,7 +209,7 @@ export default function MyOrders() {
                   </span>
                 </div>
                 <div className="text-sm text-slate-600 dark:text-slate-400 flex items-center gap-4">
-                  <span className="flex items-center gap-1"><Package className="w-4 h-4" /> {(order.items?.[0]?.quantity || (order as any).quantity || 48)}x {(order.items?.[0]?.bottle_size || (order as any).bottle_size || '500ml')}</span>
+                  <span className="flex items-center gap-1"><Package className="w-4 h-4" /> {(order.items?.[0]?.quantity || (order as any).quantity || 12)}x {(order.items?.[0]?.bottle_size || (order as any).bottle_size || '500ml')}</span>
                   <span className="flex items-center gap-1"><Clock className="w-4 h-4" /> {t.neededBy} {order.required_date}</span>
                 </div>
               </div>
@@ -225,12 +225,12 @@ export default function MyOrders() {
                 <button 
                   onClick={() => navigate('/order', { 
                     state: { 
-                      orderData: { 
-                        size: order.items?.[0]?.bottle_size || (order as any).bottle_size || '500ml', 
-                        quantity: order.items?.[0]?.quantity || (order as any).quantity || 48,
-                        brandingType: order.branding?.type || 'Any',
-                        requireApproval: order.branding?.require_approval || false
-                      } 
+                    orderData: { 
+                      size: order.items?.[0]?.bottle_size || (order as any).bottle_size || '500ml', 
+                      quantity: order.items?.[0]?.quantity || (order as any).quantity || 12,
+                      brandingType: order.branding?.type || 'Any',
+                      requireApproval: order.branding?.require_approval || false
+                    } 
                     }
                   })}
                   className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-4 py-2 rounded-xl text-sm font-medium transition-all cursor-pointer active:scale-95"

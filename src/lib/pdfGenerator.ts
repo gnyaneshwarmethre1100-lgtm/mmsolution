@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import { getRealUserEmail, findLocalUserByEmail } from './userStorage';
+import { calculateStatementBillAmount, bottlesToBoxes, STATEMENT_BILL_RATE_PER_BOX } from './statementPricing';
 
 export interface QuoteData {
   orderId?: string;
@@ -11,6 +12,9 @@ export interface QuoteData {
   pincode: string;
   bottleSize: string;
   quantity: number;
+  boxes?: number;
+  ratePerBox?: number;
+  totalAmount?: number;
   brandingType: string;
   requiredDate: string;
   capColor?: string;
@@ -298,16 +302,22 @@ export const generateQuotePDF = (data: QuoteData) => {
 
   currentY += 16;
 
-  // 5. ITEMIZED BILLING TABLE
+  // 5. ITEMIZED BILLING TABLE (Statement Bill Rate Model)
+  const calcBoxes = data.boxes || bottlesToBoxes(data.quantity);
+  const rateBox = data.ratePerBox || STATEMENT_BILL_RATE_PER_BOX;
+  const quoteTotal = data.totalAmount || calculateStatementBillAmount(calcBoxes);
+
   doc.setFillColor(30, 58, 138); // Deep Navy table header background
   doc.rect(startX, currentY, 180, 8, 'F');
   
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
+  doc.setFontSize(8.5);
   doc.setTextColor(255, 255, 255);
-  doc.text('Item Description', startX + 3, currentY + 5.5);
-  doc.text('Size', 125, currentY + 5.5, { align: 'center' });
-  doc.text('Qty (Btls)', 165, currentY + 5.5, { align: 'center' });
+  doc.text('Item Description & Specs', startX + 3, currentY + 5.5);
+  doc.text('Packaging', 105, currentY + 5.5, { align: 'center' });
+  doc.text('Bottles', 135, currentY + 5.5, { align: 'center' });
+  doc.text('Rate / Box', 160, currentY + 5.5, { align: 'center' });
+  doc.text('Amount (Rs)', 185, currentY + 5.5, { align: 'center' });
 
   currentY += 8;
   doc.setDrawColor(241, 245, 249); // Slate-100 grid line
@@ -319,20 +329,47 @@ export const generateQuotePDF = (data: QuoteData) => {
   doc.setTextColor(51, 65, 85);
   
   // Word wrapping on description to prevent overlapping
-  const descLines = doc.splitTextToSize('Premium Customized Packaged Drinking Water Bottles', 100);
+  const descLines = doc.splitTextToSize(`Custom Packaged Drinking Water (${data.bottleSize}) - ${data.brandingType}`, 75);
   doc.text(descLines, startX + 3, currentY + 5);
   
-  doc.text(data.bottleSize, 125, currentY + 5, { align: 'center' });
-  doc.text(String(data.quantity), 165, currentY + 5, { align: 'center' });
+  doc.text(`${calcBoxes} Box${calcBoxes > 1 ? 'es' : ''}`, 105, currentY + 5, { align: 'center' });
+  doc.text(`${data.quantity}`, 135, currentY + 5, { align: 'center' });
+  doc.text(`Rs. ${rateBox.toFixed(2)}`, 160, currentY + 5, { align: 'center' });
+  
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(15, 23, 42);
+  doc.text(`Rs. ${quoteTotal.toFixed(2)}`, 185, currentY + 5, { align: 'center' });
 
-  const rowHeight = descLines.length * 4.5 + 3;
+  const rowHeight = Math.max(descLines.length * 4.5 + 3, 10);
   currentY += rowHeight;
 
   // Bottom table line
   doc.setDrawColor(203, 213, 225); // Slate-300
   doc.line(startX, currentY, 195, currentY);
 
-  currentY += 12;
+  // Total Summary Highlight Row
+  currentY += 2;
+  doc.setFillColor(248, 250, 252); // Slate-50 background
+  doc.roundedRect(startX, currentY, 180, 10, 1.5, 1.5, 'F');
+  doc.setDrawColor(226, 232, 240);
+  doc.roundedRect(startX, currentY, 180, 10, 1.5, 1.5, 'S');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(30, 58, 138);
+  doc.text('TOTAL PAYABLE AMOUNT:', startX + 5, currentY + 6.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(100, 116, 139);
+  doc.text('(Official Statement Bill Rate: Rs. 99.99 / Box • All Inclusive)', startX + 55, currentY + 6.5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text(`Rs. ${quoteTotal.toFixed(2)}`, 190, currentY + 6.5, { align: 'right' });
+
+  currentY += 16;
 
   // 6. TERMS AND CONDITIONS
   doc.setFont('helvetica', 'bold');
@@ -345,7 +382,7 @@ export const generateQuotePDF = (data: QuoteData) => {
   doc.setFontSize(8);
   doc.setTextColor(100, 116, 139); // Slate-500
   const terms = [
-    '1. Minimum Order Quantity (MOQ) is strictly 48 bottles per design variant.',
+    '1. Orders can be placed for any number of boxes (min 1 Box / 12 bottles) billed at official statement rate of Rs. 99.99 per box.',
     '2. High-grade 100% waterproof high-gloss printed labels with premium adhesive are used.',
     '3. Label design layout and regulatory specifications will be approved by MM Solutions before mass production.',
     '4. Estimated Lead Time: 3 to 7 working days from artwork confirmation.',

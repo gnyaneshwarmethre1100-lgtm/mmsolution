@@ -14,6 +14,12 @@ import { isGuestUser, guardOrderAction } from '../lib/authGuard';
 import { getPublicAppUrl } from '../lib/appUrl';
 import { safeLocalStorageGet, safeLocalStorageSet } from '../lib/safeStorage';
 import { BlockedCustomerNoticeModal } from '../components/BlockedCustomerNoticeModal';
+import { 
+  calculateStatementBillAmount, 
+  bottlesToBoxes, 
+  STATEMENT_BILL_RATE_PER_BOX, 
+  formatINR 
+} from '../lib/statementPricing';
 
 export default function Checkout() {
   const { state } = useLocation();
@@ -180,6 +186,9 @@ export default function Checkout() {
     } catch (_) {}
     return defaultOrderData;
   })();
+
+  const orderBoxes = Math.max(1, Number(orderData.boxes) || bottlesToBoxes(orderData.quantity || 12));
+  const totalBillAmount = Number(orderData.totalAmount) || calculateStatementBillAmount(orderBoxes);
 
   const validateKarnatakaPincode = (pin: string) => {
     if (!pin) return '';
@@ -565,6 +574,9 @@ export default function Checkout() {
         pincode: pincode,
         bottleSize: orderData.size,
         quantity: orderData.quantity,
+        boxes: orderBoxes,
+        ratePerBox: STATEMENT_BILL_RATE_PER_BOX,
+        totalAmount: totalBillAmount,
         brandingType: orderData.brandingType,
         requiredDate: orderData.requiredDate,
         capColor: orderData.labelDetails?.capColor || 'Standard Blue',
@@ -652,13 +664,15 @@ export default function Checkout() {
         user_id: activeUserId,
         status: 'Pending',
         syncedToCloud: isOnline,
-        total_amount: orderData.quantity * 10, // Dummy pricing logic
+        total_amount: totalBillAmount,
+        boxes: orderBoxes,
         payment_method: paymentMethod,
         payment_status: 'Pending',
         required_date: orderData.requiredDate,
         items: [{
           bottle_size: orderData.size,
-          quantity: orderData.quantity
+          quantity: orderData.quantity,
+          boxes: orderBoxes
         }],
         branding: {
           type: orderData.brandingType,
@@ -730,7 +744,8 @@ export default function Checkout() {
             restaurant_name: restaurantName,
             phone: phone,
             email: email || '',
-            amount: orderData.quantity * 10,
+            amount: totalBillAmount,
+            boxes: orderBoxes,
             admin_number: '9632644181',
             admin_email: 'dattatrimethre9449@gmail.com',
             status: 'unread',
@@ -767,8 +782,9 @@ export default function Checkout() {
 
 <b>Order Summary:</b>
  - Size: ${escapeHtml(orderData.size)}
- - Quantity: ${orderData.quantity} Bottles
-<b>Total Amount:</b> ₹${orderData.quantity * 10}
+ - Packaging: ${orderBoxes} Box(es) (${orderData.quantity} Bottles)
+ - Official Statement Rate: ₹${STATEMENT_BILL_RATE_PER_BOX} / Box
+<b>Total Amount:</b> ₹${totalBillAmount.toFixed(2)}
 
 <a href="${getPublicAppUrl('/#/admin')}">Open Admin Dashboard</a>`;
 
@@ -1052,8 +1068,18 @@ export default function Checkout() {
                 <span className="font-medium text-slate-900">{orderData.size} {t.packagedWater}</span>
               </div>
               <div className="flex justify-between">
-                <span>{t.qty} <span className="text-[11px] text-slate-400">({language === 'en' ? 'as per individual bottle' : 'ವೈಯಕ್ತಿಕ ಬಾಟಲಿಯ ಪ್ರಕಾರ'})</span></span>
+                <span>{language === 'en' ? 'Packaging' : 'ಪ್ಯಾಕೇಜಿಂಗ್'}</span>
+                <span className="font-bold text-slate-900">
+                  {orderBoxes} {orderBoxes > 1 ? (language === 'en' ? 'Boxes' : 'ಬಾಕ್ಸ್‌ಗಳು') : (language === 'en' ? 'Box' : 'ಬಾಕ್ಸ್')}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span>{t.qty}</span>
                 <span className="font-medium text-slate-900">{orderData.quantity} {t.bottles}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>{language === 'en' ? 'Official Rate' : 'ಅಧಿಕೃತ ದರ'}</span>
+                <span className="font-bold text-emerald-700">₹{STATEMENT_BILL_RATE_PER_BOX} / Box</span>
               </div>
               <div className="flex justify-between">
                 <span>{t.branding}</span>
@@ -1062,6 +1088,22 @@ export default function Checkout() {
               <div className="flex justify-between">
                 <span>{t.reqBy}</span>
                 <span className="font-medium text-slate-900">{orderData.requiredDate}</span>
+              </div>
+
+              {/* Total Payable Row */}
+              <div className="mt-3 pt-3 border-t border-dashed border-slate-200 bg-slate-50 -mx-3 px-3 py-2.5 rounded-xl flex items-center justify-between">
+                <div>
+                  <div className="text-xs font-black text-slate-900">
+                    {language === 'en' ? 'Total Payable Amount' : 'ಒಟ್ಟು ಪಾವತಿಸಬೇಕಾದ ಮೊತ್ತ'}
+                  </div>
+                  <div className="text-[10px] text-emerald-700 font-semibold flex items-center gap-1 mt-0.5">
+                    <span>✓</span>
+                    <span>{language === 'en' ? 'As per statement bill rate' : 'ಸ್ಟೇಟ್‌ಮೆಂಟ್ ಬಿಲ್ ದರದ ಪ್ರಕಾರ'}</span>
+                  </div>
+                </div>
+                <div className="text-lg font-black text-blue-700">
+                  {formatINR(totalBillAmount)}
+                </div>
               </div>
             </div>
 

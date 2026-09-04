@@ -4,7 +4,7 @@ import { safeLocalStorageGet, safeLocalStorageSet, safeLocalStorageRemove } from
 
 const ADMIN_SESSION_STORAGE_KEY = 'mm_admin_active_session_token';
 const ADMIN_SESSION_DEVICE_KEY = 'mm_admin_device_id';
-export const MAX_CONCURRENT_ADMIN_DEVICES = 3;
+export const MAX_CONCURRENT_ADMIN_DEVICES = 9999; // Unlimited concurrent admin devices
 
 export interface AdminDeviceSession {
   session_token: string;
@@ -34,8 +34,7 @@ export function getOrCreateDeviceId(): string {
 
 /**
  * Registers a new active admin session token on login / dashboard entry.
- * Allows up to 3 concurrent devices logged into the admin dashboard.
- * If a 4th device logs in, the oldest session is evicted.
+ * Unlimited devices can log in concurrently without eviction or lockout.
  */
 export async function registerAdminSession(adminEmail: string): Promise<string> {
   const sessionToken = `adm_${Date.now()}_${Math.random().toString(36).substring(2, 10)}`;
@@ -60,7 +59,6 @@ export async function registerAdminSession(adminEmail: string): Promise<string> 
           if (Array.isArray(data?.active_sessions)) {
             activeSessions = data.active_sessions;
           } else if (data?.current_session_token && data?.device_id) {
-            // Migrate legacy single-device session
             activeSessions = [{
               session_token: data.current_session_token,
               device_id: data.device_id,
@@ -74,7 +72,7 @@ export async function registerAdminSession(adminEmail: string): Promise<string> 
         console.warn('[AdminSession] Error fetching existing sessions:', err);
       }
 
-      // Remove any existing entry for THIS device
+      // Remove any existing entry for THIS device if re-logging in on the same device
       activeSessions = activeSessions.filter((s) => s.device_id !== deviceId);
 
       // Create new session for this device
@@ -87,11 +85,11 @@ export async function registerAdminSession(adminEmail: string): Promise<string> 
         last_active: new Date().toISOString()
       };
 
-      // Put latest session at the top, retain up to MAX_CONCURRENT_ADMIN_DEVICES (3)
-      const updatedSessions = [currentSession, ...activeSessions].slice(0, MAX_CONCURRENT_ADMIN_DEVICES);
+      // Retain all active sessions without evicting other devices (unlimited concurrent devices allowed)
+      const updatedSessions = [currentSession, ...activeSessions];
 
       await setDoc(sessionDocRef, {
-        max_devices: MAX_CONCURRENT_ADMIN_DEVICES,
+        max_devices: 9999,
         active_sessions: updatedSessions,
         current_session_token: sessionToken,
         device_id: deviceId,
@@ -107,94 +105,15 @@ export async function registerAdminSession(adminEmail: string): Promise<string> 
 }
 
 /**
- * Subscribes to real-time session updates from Firestore.
- * Supports up to 3 devices simultaneously.
- * If 3 other devices have logged in and pushed this device's session out,
- * triggers onLoggedOutOnOtherDevice callback to terminate this session.
+ * Admin device limit has been undone:
+ * No concurrent eviction or forced logout is executed.
+ * Multiple devices, tabs, and sessions can be active simultaneously.
  */
 export function listenAdminSessionConcurrency(
-  onLoggedOutOnOtherDevice: (details: { newDevice?: string; time?: string; activeDevicesCount?: number }) => void
+  _onLoggedOutOnOtherDevice?: (details: { newDevice?: string; time?: string; activeDevicesCount?: number }) => void
 ): () => void {
-  const localToken = getLocalAdminSessionToken();
-  const deviceId = getOrCreateDeviceId();
-
-  if (!localToken) return () => {};
-
-  // 1. Direct real-time listener from Firestore
-  let unsubscribeFirestore = () => {};
-  try {
-    if (!isQuotaExceeded()) {
-      const sessionDocRef = doc(db, 'system_config', 'admin_session');
-      unsubscribeFirestore = onSnapshot(
-        sessionDocRef,
-        (snap) => {
-          if (!snap.exists()) return;
-          const data = snap.data();
-
-          if (Array.isArray(data?.active_sessions)) {
-            const activeSessions: AdminDeviceSession[] = data.active_sessions;
-            
-            // Check if our device is still authorized in the active sessions list
-            const isOurDeviceActive = activeSessions.some(
-              (s) => s.device_id === deviceId && s.session_token === localToken
-            );
-
-            // If there are active sessions recorded, but our device is not among the top 3 active devices
-            if (!isOurDeviceActive && activeSessions.length > 0) {
-              console.warn('[AdminSession] Device limit reached (3 devices active). This device was evicted.');
-              const newestSession = activeSessions[0];
-              onLoggedOutOnOtherDevice({
-                newDevice: newestSession?.user_agent || 'Another admin device',
-                time: newestSession?.login_at || new Date().toISOString(),
-                activeDevicesCount: activeSessions.length
-              });
-            }
-          } else {
-            // Legacy single-device fallback
-            const remoteToken = data?.current_session_token;
-            const remoteDeviceId = data?.device_id;
-
-            if (remoteToken && remoteToken !== localToken && remoteDeviceId && remoteDeviceId !== deviceId) {
-              console.warn('[AdminSession] Concurrency violation: Admin logged in on another device.');
-              onLoggedOutOnOtherDevice({
-                newDevice: data?.user_agent || 'Another device',
-                time: data?.login_at || new Date().toISOString()
-              });
-            }
-          }
-        },
-        (error) => {
-          console.warn('[AdminSession] Firestore snapshot notice:', error?.message);
-        }
-      );
-    }
-  } catch (err) {
-    console.warn('[AdminSession] Subscription init notice:', err);
-  }
-
-  // 2. Cross-tab synchronization on the same device
-  const handleStorageEvent = (e: StorageEvent) => {
-    if (e.key === ADMIN_SESSION_STORAGE_KEY && e.newValue && e.newValue !== localToken) {
-      const current = getLocalAdminSessionToken();
-      if (current && current !== localToken) {
-        onLoggedOutOnOtherDevice({
-          newDevice: 'Another browser session on this device',
-          time: new Date().toISOString()
-        });
-      }
-    }
-  };
-
-  if (typeof window !== 'undefined') {
-    window.addEventListener('storage', handleStorageEvent);
-  }
-
-  return () => {
-    unsubscribeFirestore();
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('storage', handleStorageEvent);
-    }
-  };
+  // Concurrency limit is disabled: always return harmless no-op cleanup
+  return () => {};
 }
 
 export function clearAdminSession(): void {

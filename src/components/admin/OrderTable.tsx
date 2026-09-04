@@ -5,6 +5,8 @@ import {
   FileDown, Building2, MapPin, Layers, Info, Calendar, FileText
 } from 'lucide-react';
 import { generateQuotePDF } from '../../lib/pdfGenerator';
+import { generateStatementBillPDF } from '../../lib/statementBillPdf';
+import { STATEMENT_BILLS } from '../../data/statementBillsData';
 import toast from 'react-hot-toast';
 
 interface OrderTableProps {
@@ -137,6 +139,23 @@ export const OrderTable: React.FC<OrderTableProps> = ({
 
   const handleDownloadAdminQuote = (order: Order) => {
     try {
+      if (order.id.startsWith('stmt_bill_')) {
+        const bill = STATEMENT_BILLS.find(b => b.id === order.id);
+        if (bill) {
+          generateStatementBillPDF(bill);
+          toast.success(
+            language === 'en' 
+              ? `Statement Tax Invoice #${bill.invoiceNumber} downloaded!` 
+              : `ಸ್ಟೇಟ್‌ಮೆಂಟ್ ಬಿಲ್ #${bill.invoiceNumber} ಡೌನ್‌ಲೋಡ್ ಆಗಿದೆ!`
+          );
+          return;
+        }
+      }
+
+      const orderQuantity = order.items?.[0]?.quantity || (order as any).quantity || 12;
+      const orderBoxes = (order as any).boxes || order.items?.[0]?.boxes || Math.max(1, Math.round(orderQuantity / 12));
+      const orderTotalAmount = (order as any).total_amount || (order as any).totalAmount;
+
       generateQuotePDF({
         orderId: order.order_id,
         customerName: order.customer_details?.name || 'Customer',
@@ -146,7 +165,10 @@ export const OrderTable: React.FC<OrderTableProps> = ({
         deliveryAddress: order.customer_details?.address || '',
         pincode: order.customer_details?.pincode || '',
         bottleSize: order.items?.[0]?.bottle_size || (order as any).bottle_size || '500ml',
-        quantity: order.items?.[0]?.quantity || (order as any).quantity || 48,
+        quantity: orderQuantity,
+        boxes: orderBoxes,
+        ratePerBox: 99.99,
+        totalAmount: orderTotalAmount,
         brandingType: order.branding?.type || 'Custom',
         requiredDate: order.required_date || '',
         capColor: (order as any).label_details?.capColor || 'Standard Blue',
@@ -378,14 +400,22 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                 {/* Specs Summary Grid */}
                 <div className="grid grid-cols-2 gap-2 bg-slate-50/50 p-3 rounded-xl border border-slate-100/60">
                   <div>
-                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-0.5">Quantity & Size</span>
-                    <span className="text-xs font-bold text-slate-800">
-                      {(order.items?.[0]?.quantity || (order as any).quantity || 48)}x {(order.items?.[0]?.bottle_size || (order as any).bottle_size || '500ml')}
+                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-0.5">Quantity & Packaging</span>
+                    <span className="text-xs font-bold text-slate-800 block">
+                      {(order.items?.[0]?.quantity || (order as any).quantity || 12)}x {(order.items?.[0]?.bottle_size || (order as any).bottle_size || '500ml')}
                     </span>
+                    {((order as any).boxes || order.items?.[0]?.boxes) && (
+                      <span className="text-[10px] text-slate-600 font-semibold block">
+                        {(order as any).boxes || order.items?.[0]?.boxes} Box{((order as any).boxes || order.items?.[0]?.boxes) > 1 ? 'es' : ''}
+                      </span>
+                    )}
                   </div>
                   <div>
-                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-0.5">{t.brand}</span>
-                    <span className="text-xs font-bold text-blue-600">
+                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-0.5">Amount & Brand</span>
+                    <span className="text-xs font-extrabold text-emerald-700 block">
+                      {order.total_amount ? `₹${typeof order.total_amount === 'number' ? order.total_amount.toFixed(2) : order.total_amount}` : '₹99.99'}
+                    </span>
+                    <span className="text-[10px] font-bold text-blue-600 block truncate">
                       {(order as any).branding?.type || 'Custom'}
                     </span>
                   </div>
@@ -520,10 +550,24 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                         <p className="text-xs text-slate-500">{order.customer_details?.phone}</p>
                       </td>
                       <td className="px-6 py-4">
-                        <p className="font-medium text-slate-900">
-                          {(order.items?.[0]?.quantity || (order as any).quantity || 48)}x {(order.items?.[0]?.bottle_size || (order as any).bottle_size || '500ml')}
-                        </p>
-                        <span className="text-xs text-blue-600 font-semibold">{t.brand}: {(order as any).branding?.type}</span>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <p className="font-semibold text-slate-900">
+                            {(order.items?.[0]?.quantity || (order as any).quantity || 12)}x {(order.items?.[0]?.bottle_size || (order as any).bottle_size || '500ml')}
+                          </p>
+                          {((order as any).boxes || order.items?.[0]?.boxes) && (
+                            <span className="text-[10px] bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded font-bold">
+                              {(order as any).boxes || order.items?.[0]?.boxes} Box{((order as any).boxes || order.items?.[0]?.boxes) > 1 ? 'es' : ''}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 mt-1 flex-wrap">
+                          <span className="text-xs text-blue-600 font-semibold">{t.brand}: {(order as any).branding?.type}</span>
+                          {order.total_amount && (
+                            <span className="text-xs font-black text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-100/80">
+                              ₹{typeof order.total_amount === 'number' ? order.total_amount.toFixed(2) : order.total_amount}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-6 py-4 font-medium text-slate-800">{order.required_date}</td>
                       <td className="px-6 py-4">
