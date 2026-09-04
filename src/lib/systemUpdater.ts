@@ -2,8 +2,8 @@ import { db, safeFirestoreWrite } from './firebase';
 import { doc, onSnapshot, setDoc, serverTimestamp } from 'firebase/firestore';
 import { safeLocalStorageGet, safeLocalStorageSet } from './safeStorage';
 
-export const APP_BASE_VERSION = '2.4.0';
-export const APP_BASE_VERSION_CODE = 240;
+export const APP_BASE_VERSION = '2.5.0';
+export const APP_BASE_VERSION_CODE = 250;
 
 const LOCAL_VERSION_KEY = 'mm_client_app_version';
 const LOCAL_VERSION_CODE_KEY = 'mm_client_app_version_code';

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mm-solution-pwa-v2';
+const CACHE_NAME = 'mm-solution-pwa-v3';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -16,7 +16,7 @@ self.addEventListener('install', (event) => {
   );
 });
 
-// Activate: Clean up older cache versions
+// Activate: Clean up older cache versions immediately
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((cacheNames) => {
@@ -31,7 +31,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Fetch: Stale-While-Revalidate for JS/CSS/Assets, Network-First for navigation
+// Fetch: Network-First for navigation & scripts/styles to avoid stale locks, cache fallback for offline
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
@@ -41,12 +41,18 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 1. Navigation requests (HTML pages) -> Network-first with Cache fallback to /index.html
-  if (event.request.mode === 'navigate') {
+  // 1. Navigation requests (HTML pages) & JS/CSS application code -> Network-first
+  const isCodeOrNav = event.request.mode === 'navigate' || 
+                      event.request.destination === 'script' || 
+                      event.request.destination === 'style' ||
+                      url.pathname.endsWith('.js') ||
+                      url.pathname.endsWith('.css');
+
+  if (isCodeOrNav) {
     event.respondWith(
       fetch(event.request)
         .then((response) => {
-          if (response.status === 200) {
+          if (response && response.status === 200) {
             const clone = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
           }
@@ -55,13 +61,16 @@ self.addEventListener('fetch', (event) => {
         .catch(async () => {
           const cached = await caches.match(event.request);
           if (cached) return cached;
-          return caches.match('/index.html');
+          if (event.request.mode === 'navigate') {
+            return caches.match('/index.html');
+          }
+          return new Response('Offline', { status: 503, statusText: 'Offline' });
         })
     );
     return;
   }
 
-  // 2. Static Assets (JS, CSS, PNG, SVG, Fonts) -> Cache-first / Stale-While-Revalidate
+  // 2. Media & Static Assets (Images, PNG, SVG, Fonts) -> Cache-first / Stale-While-Revalidate
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       const fetchPromise = fetch(event.request)

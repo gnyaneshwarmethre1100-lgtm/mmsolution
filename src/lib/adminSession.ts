@@ -4,7 +4,7 @@ import { safeLocalStorageGet, safeLocalStorageSet, safeLocalStorageRemove } from
 
 const ADMIN_SESSION_STORAGE_KEY = 'mm_admin_active_session_token';
 const ADMIN_SESSION_DEVICE_KEY = 'mm_admin_device_id';
-export const MAX_CONCURRENT_ADMIN_DEVICES = 9999; // Unlimited concurrent admin devices
+export const MAX_CONCURRENT_ADMIN_DEVICES = 999999; // Unlimited concurrent admin devices
 
 export interface AdminDeviceSession {
   session_token: string;
@@ -89,7 +89,9 @@ export async function registerAdminSession(adminEmail: string): Promise<string> 
       const updatedSessions = [currentSession, ...activeSessions];
 
       await setDoc(sessionDocRef, {
-        max_devices: 9999,
+        max_devices: 999999,
+        unlimited_devices: true,
+        device_limit_disabled: true,
         active_sessions: updatedSessions,
         current_session_token: sessionToken,
         device_id: deviceId,

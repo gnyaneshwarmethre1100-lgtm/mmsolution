@@ -328,10 +328,8 @@ export default function AdminDashboard() {
       return;
     }
 
-    // Ensure this device is registered as active admin session
-    if (!getLocalAdminSessionToken()) {
-      registerAdminSession(user.email || 'admin@mmsolution.com');
-    }
+    // Ensure this device is registered as active admin session with unlimited concurrent devices
+    registerAdminSession(user.email || 'admin@mmsolution.com');
   }, [user?.role, user?.email, navigate]);
 
   useEffect(() => {
