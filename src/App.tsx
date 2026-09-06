@@ -25,6 +25,7 @@ import { getUserDisplayName } from './lib/userStorage';
 import YouTubeTopLoader from './components/YouTubeLoader';
 import StartupAnimation from './components/StartupAnimation';
 import OfflineIndicator from './components/OfflineIndicator';
+import { SpeedInsights } from '@vercel/speed-insights/react';
 
 function Layout({ children }: { children: React.ReactNode }) {
   const { user, logout, language, setLanguage } = useStore();
@@ -409,6 +410,7 @@ export default function App() {
       <YouTubeTopLoader />
       <UserTracker />
       <Toaster position="top-center" />
+      <SpeedInsights />
       <Layout>
         <Routes>
           <Route path="/" element={<Home />} />
