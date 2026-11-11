@@ -1,6 +1,6 @@
 import { db, safeFirestoreWrite, isQuotaExceeded } from './firebase';
-import { collection, addDoc, serverTimestamp, getDocs, doc, deleteDoc } from 'firebase/firestore';
-import { Order } from '../types';
+import { collection, setDoc, serverTimestamp, getDocs, doc, deleteDoc } from 'firebase/firestore';
+import { Order, sanitizeBottleSize } from '../types';
 import { idbSaveItem, idbGetAll, idbClearStore } from './idbStorage';
 import { safeLocalStorageGet, safeLocalStorageSet, safeLocalStorageRemove } from './safeStorage';
 
@@ -41,18 +41,50 @@ export async function clearAllStoredOrders(): Promise<void> {
   }
 }
 
-// Automatically clear every past order history and summary on load as requested
-if (typeof window !== 'undefined') {
-  const isPurged = safeLocalStorageGet('mm_orders_purged_v2');
-  if (!isPurged) {
-    safeLocalStorageSet('mm_orders_purged_v2', 'true');
-    clearAllStoredOrders().catch(() => {});
+/**
+ * Checks whether an identical order was already placed within the specified time window (default 60s)
+ * to prevent accidental double-clicks or network retry duplicates.
+ */
+export function isDuplicateOrderSubmission(candidateOrder: any, windowMs = 60000): Order | null {
+  try {
+    const existingOrders = getLocalOrders();
+    const now = Date.now();
+    const candPhone = (candidateOrder?.customer_details?.phone || '').replace(/\D/g, '');
+    const candRest = (candidateOrder?.customer_details?.restaurant_name || '').trim().toLowerCase();
+    const candBoxes = Number(candidateOrder?.boxes || candidateOrder?.items?.[0]?.boxes || 1);
+    const candSize = sanitizeBottleSize(candidateOrder?.items?.[0]?.bottle_size || candidateOrder?.size);
+
+    for (const ord of existingOrders) {
+      if (!ord || String(ord.id).startsWith('draft_') || String(ord.id).startsWith('pending_')) continue;
+      const createdTime = new Date(ord.created_at || 0).getTime();
+      if (!createdTime || isNaN(createdTime) || now - createdTime > windowMs) continue;
+
+      const ordPhone = (ord.customer_details?.phone || '').replace(/\D/g, '');
+      const ordRest = (ord.customer_details?.restaurant_name || '').trim().toLowerCase();
+      const ordBoxes = Number(ord.boxes || ord.items?.[0]?.boxes || 1);
+      const ordSize = sanitizeBottleSize(ord.items?.[0]?.bottle_size || (ord as any).size);
+
+      if (
+        candPhone &&
+        ordPhone === candPhone &&
+        ordRest === candRest &&
+        ordBoxes === candBoxes &&
+        ordSize === candSize
+      ) {
+        return ord;
+      }
+    }
+  } catch (err) {
+    console.warn('[OrderStorage] Duplicate order check notice:', err);
   }
+  return null;
 }
 
 export function saveLocalOrder(order: any): void {
   try {
-    const orders = getLocalOrders();
+    const orders = getLocalOrders().filter(
+      o => o && !String(o.id).startsWith('draft_') && !String(o.id).startsWith('pending_')
+    );
     const existingIdx = orders.findIndex(o => o.order_id === order.order_id || (o.id && o.id === order.id));
     if (existingIdx >= 0) {
       orders[existingIdx] = { ...orders[existingIdx], ...order };
@@ -80,11 +112,13 @@ export async function hydrateOrdersFromIndexedDB(): Promise<Order[]> {
     const map = new Map<string, Order>();
     current.forEach(o => {
       const key = o.order_id || o.id;
-      if (key) map.set(key, o);
+      if (key && !String(key).startsWith('draft_') && !String(key).startsWith('pending_')) {
+        map.set(key, o);
+      }
     });
     idbOrders.forEach(o => {
       const key = o.order_id || o.id;
-      if (key && !map.has(key)) {
+      if (key && !String(key).startsWith('draft_') && !String(key).startsWith('pending_') && !map.has(key)) {
         map.set(key, o);
       }
     });
@@ -95,28 +129,37 @@ export async function hydrateOrdersFromIndexedDB(): Promise<Order[]> {
     } catch (e) {}
     return merged;
   }
-  return getLocalOrders();
+  return getLocalOrders().filter(
+    o => o && !String(o.id).startsWith('draft_') && !String(o.id).startsWith('pending_')
+  );
 }
 
 export async function saveOrderWithFallback(orderData: any): Promise<{ success: boolean; id?: string }> {
-  const localId = orderData.order_id || `ORDER-${Date.now()}`;
+  const localId = orderData.order_id || orderData.id || `MM-${Math.floor(100000 + Math.random() * 900000)}`;
+  const isoNow = orderData.created_at || new Date().toISOString();
   const fullOrder = {
-    id: localId,
     ...orderData,
-    created_at: orderData.created_at || new Date().toISOString()
+    id: localId,
+    order_id: localId,
+    created_at: isoNow
   };
 
   // Always save locally to both localStorage and IndexedDB immediately
   saveLocalOrder(fullOrder);
 
   if (!isQuotaExceeded()) {
-    // Non-blocking background Firestore write to ensure UI never hangs
+    // Non-blocking idempotent background Firestore write using deterministic document ID
     safeFirestoreWrite(async () => {
-      const docRef = await addDoc(collection(db, 'orders'), {
-        ...orderData,
-        created_at: serverTimestamp()
-      });
-      return docRef.id;
+      await setDoc(
+        doc(db, 'orders', localId),
+        {
+          ...fullOrder,
+          syncedToCloud: true,
+          updated_at: serverTimestamp()
+        },
+        { merge: true }
+      );
+      return localId;
     }).catch(err => {
       console.warn('[Order Storage] Background Firestore save notice:', err);
     });
@@ -127,6 +170,7 @@ export async function saveOrderWithFallback(orderData: any): Promise<{ success: 
 
 /**
  * Synchronizes any pending offline orders to Firestore when connection is restored.
+ * Uses idempotent setDoc with localId to guarantee zero duplicate documents.
  */
 export async function syncOfflineOrders(): Promise<void> {
   if (!navigator.onLine || isQuotaExceeded()) return;
@@ -134,13 +178,26 @@ export async function syncOfflineOrders(): Promise<void> {
   try {
     const orders = await hydrateOrdersFromIndexedDB();
     for (const order of orders) {
-      if (order && !order.syncedToCloud) {
+      const orderKey = order?.order_id || order?.id;
+      if (
+        order &&
+        orderKey &&
+        !String(orderKey).startsWith('draft_') &&
+        !String(orderKey).startsWith('pending_') &&
+        !order.syncedToCloud
+      ) {
         await safeFirestoreWrite(async () => {
-          await addDoc(collection(db, 'orders'), {
-            ...order,
-            syncedToCloud: true,
-            created_at: serverTimestamp()
-          });
+          await setDoc(
+            doc(db, 'orders', orderKey),
+            {
+              ...order,
+              id: orderKey,
+              order_id: orderKey,
+              syncedToCloud: true,
+              updated_at: serverTimestamp()
+            },
+            { merge: true }
+          );
         }).catch(() => {});
         order.syncedToCloud = true;
         saveLocalOrder(order);
@@ -150,5 +207,3 @@ export async function syncOfflineOrders(): Promise<void> {
     console.warn('[Order Storage] Offline sync notice:', err);
   }
 }
-
-

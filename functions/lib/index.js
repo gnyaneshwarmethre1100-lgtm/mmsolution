@@ -45,8 +45,8 @@ const twilio_1 = __importDefault(require("twilio"));
 // Initialize Firebase Admin
 admin.initializeApp();
 // Configured targets for the administrator
-const ADMIN_EMAIL = "dattatrimethre9449@gmail.com";
-const ADMIN_PHONE = "+919632644181"; // Designated admin number with country prefix
+const ADMIN_EMAIL = "gnyaneshwarmethre1100@gmail.com";
+const ADMIN_PHONE = "+919632644181";    // Desiomgnated admin number with country prefix
 /**
  * Helper to safely get environment variables, stripping outer quotes if they exist,
  * and trimming any trailing spaces.

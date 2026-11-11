@@ -27,19 +27,28 @@ export const TransparentBottlesPhoto: React.FC<TransparentBottlesPhotoProps> = (
   };
 
   return (
-    <div className={`relative flex flex-col items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-b from-sky-50/80 via-white to-blue-50/60 border border-sky-100 shadow-md p-3 min-h-[220px] sm:min-h-[260px] ${className}`}>
-      
-      {/* Ambient background water glow */}
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(56,189,248,0.15)_0%,transparent_75%)] pointer-events-none"></div>
-
+    <div className={`relative flex flex-col items-center justify-between w-full h-full group/bottle ${className}`}>
       {!hasFailedAll ? (
-        <img
-          src={REAL_BOTTLE_PHOTOS[photoIndex]}
-          alt="100% Medical Grade BPA Free Clear PET Water Bottle (1 Litre)"
-          referrerPolicy="no-referrer"
-          onError={handleImageError}
-          className="w-full h-full max-h-[220px] sm:max-h-[250px] object-contain rounded-xl transition-transform duration-300 hover:scale-[1.02] mix-blend-multiply"
-        />
+        <div className="w-full h-full flex flex-col items-center justify-between gap-2.5 relative z-10">
+          <div className="relative w-full h-[142px] sm:h-[152px] overflow-hidden rounded-[22px] bg-slate-950 shadow-[0_12px_28px_-8px_rgba(15,23,42,0.35)] ring-1 ring-white/15">
+            <img
+              src={REAL_BOTTLE_PHOTOS[photoIndex]}
+              alt="100% Medical Grade BPA Free Clear PET Water Bottles (500ml & 1L)"
+              referrerPolicy="no-referrer"
+              onError={handleImageError}
+              className="w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover/bottle:scale-105"
+            />
+            {/* Smooth inner vignette & glass sheen so edges blend seamlessly */}
+            <div className="absolute inset-0 rounded-[22px] shadow-[inset_0_0_16px_rgba(2,6,23,0.45),inset_0_1px_1px_rgba(255,255,255,0.22)] pointer-events-none"></div>
+          </div>
+          <div className="w-full flex items-center justify-between px-1.5 pt-0.5 text-[10.5px] font-bold text-slate-600">
+            <span className="inline-flex items-center gap-1.5 text-sky-700 font-extrabold">
+              <span className="w-1.5 h-1.5 rounded-full bg-sky-500"></span>
+              500ml & 1L PET
+            </span>
+            <span className="text-slate-400">100% BPA Free</span>
+          </div>
+        </div>
       ) : (
         <div className="w-full h-full flex flex-col items-center justify-center relative z-10 py-2">
           {/* Badge overlays */}

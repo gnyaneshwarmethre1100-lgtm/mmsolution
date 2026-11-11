@@ -40,9 +40,43 @@ export interface UnblockRequest {
 
 export type OrderStatus = 'Pending' | 'Processing' | 'Label-Approval-Pending' | 'Printing' | 'Shipped' | 'Delivered';
 export type BottleSize = '250ml' | '300ml' | '500ml' | '1L' | '2L';
+export const IN_STOCK_BOTTLE_SIZES: BottleSize[] = ['500ml', '1L'];
+export const OUT_OF_STOCK_BOTTLE_SIZES: BottleSize[] = ['250ml', '300ml', '2L'];
+
+export const ADMIN_EMAILS = [
+  'gnyaneshwarmethre1100@gmail.com',
+  'dattatrimethre9449@gmail.com',
+  'admin@mmsolution.com',
+] as const;
+
+export function isAdminEmail(email?: string | null): boolean {
+  if (!email) return false;
+  const normalized = email.trim().toLowerCase();
+  return (ADMIN_EMAILS as readonly string[]).includes(normalized);
+}
+
+export function sanitizeBottleSize(size?: string | null): BottleSize {
+  if (size && IN_STOCK_BOTTLE_SIZES.includes(size as BottleSize)) {
+    return size as BottleSize;
+  }
+  return '500ml';
+}
+
+export function validateIndianPhone(phone?: string | null): boolean {
+  if (!phone) return false;
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length === 10) {
+    return /^[6-9]\d{9}$/.test(digits);
+  }
+  if (digits.length === 12 && digits.startsWith('91')) {
+    return /^[6-9]\d{9}$/.test(digits.slice(2));
+  }
+  // Support comma/slash separated multiple numbers where at least one is a valid 10-digit Indian mobile number
+  return /(?:^|\D)(?:91)?[6-9]\d{9}(?:\D|$)/.test(phone);
+}
 
 export interface OrderItem {
-  id: string;
+  id?: string;
   bottle_size: BottleSize;
   quantity: number;
   boxes?: number;

@@ -76,8 +76,53 @@ app.post("/api/send-email", async (req, res) => {
     console.error("Failed to send email through server-side SMTP:", err);
     return res.status(500).json({ 
       error: "Failed to dispatch email via SMTP.", 
+      message: err.message
+    });
+  }
+});
+
+// API route to dispatch Telegram notifications server-side without exposing tokens to the browser
+app.post("/api/send-telegram", async (req, res) => {
+  try {
+    const { text, chatId } = req.body;
+    if (!text) {
+      return res.status(400).json({ error: "Message text is required." });
+    }
+
+    const botToken =
+      process.env.TELEGRAM_BOT_TOKEN ||
+      process.env.VITE_TELEGRAM_BOT_TOKEN ||
+      "8841740810:AAER7V95Cl5AWZYIRKVLrUPQ3k36O3X-ZMk";
+    const targetChatId =
+      chatId ||
+      process.env.TELEGRAM_CHAT_ID ||
+      process.env.VITE_TELEGRAM_CHAT_ID ||
+      "5744020948";
+
+    const response = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: targetChatId,
+        text,
+        parse_mode: "HTML",
+      }),
+    });
+
+    if (!response.ok) {
+      const errText = await response.text();
+      console.warn("[Telegram API] Telegram API notice:", errText);
+      return res.status(502).json({ success: false, error: errText });
+    }
+
+    const data = await response.json();
+    return res.json({ success: true, result: data });
+  } catch (err: any) {
+    console.error("[Telegram API] Failed to send Telegram message:", err);
+    return res.status(500).json({
+      success: false,
+      error: "Failed to dispatch Telegram alert.",
       message: err.message,
-      stack: err.stack 
     });
   }
 });

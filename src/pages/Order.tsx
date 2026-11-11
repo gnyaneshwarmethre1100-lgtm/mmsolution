@@ -7,7 +7,7 @@ import {
   Building2, Phone, MapPin, Instagram, Package, Calendar, Activity, Tag,
   ChevronDown, ChevronRight, Compass, Loader2, Wifi, WifiOff, HardDrive
 } from 'lucide-react';
-import { BottleSize } from '../types';
+import { BottleSize, IN_STOCK_BOTTLE_SIZES, sanitizeBottleSize, validateIndianPhone } from '../types';
 import { BottleMockup } from '../components/BottleMockup';
 import { LABEL_THEMES, LabelDesign, LabelTheme } from '../components/LabelDesign';
 import toast from 'react-hot-toast';
@@ -158,15 +158,17 @@ export default function Order() {
 
   // Initial values from query parameter or passed location state
   const prefilled = location.state?.prefilledLabel;
+  const passedOrder = location.state?.orderData;
   const fromMMSolution = location.state?.fromMMSolution === true;
-  const sizeFromQuery = (searchParams.get('size') || prefilled?.size || '500ml') as BottleSize;
+  const rawSize = (searchParams.get('size') || passedOrder?.size || prefilled?.size || '500ml') as string;
+  const sizeFromQuery: BottleSize = sanitizeBottleSize(rawSize);
 
   // Form states
   const [activeStep, setActiveStep] = useState<number>(1);
   const [size, setSize] = useState<BottleSize>(sizeFromQuery);
-  const initialBoxes = location.state?.orderData?.boxes || 1;
+  const initialBoxes = passedOrder?.boxes || (passedOrder?.quantity ? bottlesToBoxes(passedOrder.quantity) : 1);
   const [boxes, setBoxes] = useState<number>(initialBoxes);
-  const [quantity, setQuantity] = useState<number>(location.state?.orderData?.quantity || boxesToBottles(initialBoxes));
+  const [quantity, setQuantity] = useState<number>(passedOrder?.quantity || boxesToBottles(initialBoxes));
   const [requiredDate, setRequiredDate] = useState<string>('');
 
   const handleBoxesChange = (newBoxes: number) => {
@@ -184,12 +186,12 @@ export default function Order() {
   // Set up brandingType states - Supporting MM Solution, Custom, Barely, and Other Brand
   const [brandingType, setBrandingType] = useState<'MM Solution' | 'Custom' | 'Barely' | 'Other Brand'>(() => {
     if (fromMMSolution) return 'MM Solution';
-    const bType = location.state?.brandingType;
+    const bType = location.state?.brandingType || passedOrder?.brandingType;
     if (bType) {
-      if (bType === 'Any' || bType === 'Standard') return 'MM Solution';
+      if (bType === 'Any' || bType === 'Standard' || bType === 'MM Solution') return 'MM Solution';
       if (bType === 'Custom') return 'Custom';
       if (bType === 'Barely') return 'Barely';
-      if (bType === 'Other Brand') return 'Other Brand';
+      if (bType.startsWith('Other Brand')) return 'Other Brand';
     }
     return prefilled ? 'Custom' : 'MM Solution';
   });
@@ -198,19 +200,19 @@ export default function Order() {
   const [hasDiscussed, setHasDiscussed] = useState<boolean>(false);
   
   // Extra details from restaurant/hotel/business
-  const [gstin, setGstin] = useState<string>('');
-  const [fssai, setFssai] = useState<string>('');
-  const [preferredAccentColor, setPreferredAccentColor] = useState<string>('');
-  const [dailyConsumption, setDailyConsumption] = useState<string>('');
+  const [gstin, setGstin] = useState<string>(passedOrder?.labelDetails?.gstin || '');
+  const [fssai, setFssai] = useState<string>(passedOrder?.labelDetails?.fssai || '');
+  const [preferredAccentColor, setPreferredAccentColor] = useState<string>(passedOrder?.labelDetails?.preferredAccentColor || '');
+  const [dailyConsumption, setDailyConsumption] = useState<string>(passedOrder?.labelDetails?.dailyConsumption || '');
 
   // Other brand selections
-  const [selectedOtherBrand, setSelectedOtherBrand] = useState<string>('bisleri');
+  const [selectedOtherBrand, setSelectedOtherBrand] = useState<string>(passedOrder?.labelDetails?.selectedOtherBrand || 'bisleri');
 
-  // Client input details - initialized completely empty
-  const [restaurantName, setRestaurantName] = useState<string>('');
-  const [phone, setPhone] = useState<string>('');
-  const [address, setAddress] = useState<string>('');
-  const [instagram, setInstagram] = useState<string>('');
+  // Client input details - prefill from reorder state if provided
+  const [restaurantName, setRestaurantName] = useState<string>(passedOrder?.labelDetails?.restaurantName || prefilled?.restaurantName || '');
+  const [phone, setPhone] = useState<string>(passedOrder?.labelDetails?.phone || prefilled?.phone || '');
+  const [address, setAddress] = useState<string>(passedOrder?.labelDetails?.address || prefilled?.address || '');
+  const [instagram, setInstagram] = useState<string>(passedOrder?.labelDetails?.instagram || prefilled?.instagram || '');
   const [isDetecting, setIsDetecting] = useState<boolean>(false);
 
   // Network connection state detection
@@ -547,9 +549,14 @@ export default function Order() {
       return;
     }
 
-    if (!phone || phone.trim() === '') {
+    if (!phone || phone.trim() === '' || !validateIndianPhone(phone)) {
       setActiveStep(3);
-      highlightAndScrollTo('input-phone', language === 'en' ? 'Please enter phone number.' : 'ದಯವಿಟ್ಟು ಫೋನ್ ಸಂಖ್ಯೆಯನ್ನು ನಮೂದಿಸಿ.');
+      highlightAndScrollTo(
+        'input-phone',
+        language === 'en'
+          ? 'Please enter a valid 10-digit Indian mobile number.'
+          : 'ದಯವಿಟ್ಟು ಸರಿಯಾದ 10 ಅಂಕಿಗಳ ಮೊಬೈಲ್ ಸಂಖ್ಯೆಯನ್ನು ನಮೂದಿಸಿ.'
+      );
       return;
     }
 
@@ -698,30 +705,45 @@ export default function Order() {
 
               <div className="space-y-3 pt-1">
                 <div>
-                  <div className="grid grid-cols-5 gap-1.5" id="size-selector-grid">
-                    {(['250ml', '300ml', '500ml', '1L', '2L'] as BottleSize[]).map((s) => {
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                      {language === 'en' ? 'Select Bottle Size' : 'ಬಾಟಲ್ ಗಾತ್ರವನ್ನು ಆಯ್ಕೆಮಾಡಿ'}
+                    </span>
+                    <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200/80 px-2 py-0.5 rounded-full flex items-center gap-1 shadow-2xs">
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
+                      {language === 'en' ? '250ml, 300ml & 2L Out of Stock' : '250ಮಿಲಿ, 300ಮಿಲಿ, 2ಲೀ ಸ್ಟಾಕ್ ಮುಗಿದಿದೆ'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5" id="size-selector-grid">
+                    {IN_STOCK_BOTTLE_SIZES.map((s) => {
                       const isSelected = size === s;
                       return (
                         <motion.button
                           key={s}
                           id={`btn-size-${s}`}
                           type="button"
-                          whileHover={{ scale: 1.03 }}
-                          whileTap={{ scale: 0.97 }}
+                          whileHover={{ scale: 1.02 }}
+                          whileTap={{ scale: 0.98 }}
                           onClick={() => setSize(s)}
-                          className={`py-3 px-1 rounded-xl border text-center transition-all flex flex-col items-center justify-center relative cursor-pointer ${
+                          className={`py-3 px-3 rounded-2xl border text-center transition-all flex flex-col items-center justify-center relative cursor-pointer ${
                             isSelected 
                               ? 'border-slate-900 bg-slate-900 text-white ring-2 ring-slate-900/10 shadow-sm' 
-                              : 'border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-50'
+                              : 'border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50'
                           }`}
                         >
                           {isSelected && (
-                            <span className="absolute -top-1 -right-0.5 flex h-2.5 w-2.5">
+                            <span className="absolute -top-1 -right-0.5 flex h-3 w-3">
                               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-slate-400 opacity-75"></span>
-                              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-slate-900 border border-white items-center justify-center text-[6px] text-white font-black">✓</span>
+                              <span className="relative inline-flex rounded-full h-3 w-3 bg-slate-900 border border-white items-center justify-center text-[7px] text-white font-black">✓</span>
                             </span>
                           )}
-                          <span className="font-black text-[11px] sm:text-xs tracking-tight">{s}</span>
+                          <span className="font-black text-sm tracking-tight">{s}</span>
+                          <span className={`text-[10px] font-medium mt-0.5 ${isSelected ? 'text-slate-300' : 'text-slate-400'}`}>
+                            {s === '500ml' 
+                              ? (language === 'en' ? 'Regular • Available' : 'ರೆಗ್ಯುಲರ್ • ಲಭ್ಯವಿದೆ')
+                              : (language === 'en' ? 'Large (1 Liter) • Available' : 'ದೊಡ್ಡದು (೧ ಲೀಟರ್) • ಲಭ್ಯವಿದೆ')}
+                          </span>
                         </motion.button>
                       );
                     })}
@@ -736,12 +758,9 @@ export default function Order() {
                       </span>
                       <strong className="text-slate-900">
                         {{
-                          '250ml': language === 'kn' ? 'ಸಣ್ಣ ಕಾರ್ಯಕ್ರಮಗಳು' : 'Small Events & Private Parties',
-                          '300ml': language === 'kn' ? 'ದೈನಂದಿನ ಸೇವೆ' : 'Daily Service & Lounge Welcomes',
-                          '500ml': language === 'kn' ? 'ಕೆಫೆ / ಬಿಸ್ಟ್ರೋ' : 'Cafe, Bistro & Corporate Meetings',
-                          '1L': language === 'kn' ? 'ಕುಟುಂಬದ ಊಟ' : 'Family Dining & Executive Desks',
-                          '2L': language === 'kn' ? 'ದೊಡ್ಡ ಕಾರ್ಯಕ್ರಮಗಳು' : 'Large Conferences & Sports Events'
-                        }[size]}
+                          '500ml': language === 'kn' ? 'ಕೆಫೆ / ಬಿಸ್ಟ್ರೋ ಮತ್ತು ರೆಸ್ಟೋರೆಂಟ್‌ಗಳು' : 'Cafe, Bistro & Restaurant Dining',
+                          '1L': language === 'kn' ? 'ಕುಟುಂಬದ ಊಟ ಮತ್ತು ಎಕ್ಸಿಕ್ಯೂಟಿವ್ ಟೇಬಲ್' : 'Family Dining & Executive Table Service'
+                        }[size] || (language === 'kn' ? 'ರೆಸ್ಟೋರೆಂಟ್ ಮತ್ತು ಕೆಫೆ' : 'Restaurant & Dining')}
                       </strong>
                     </p>
                   </div>

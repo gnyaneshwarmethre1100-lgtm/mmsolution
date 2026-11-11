@@ -161,7 +161,7 @@ export const generateQuotePDF = (data: QuoteData) => {
   doc.text('Phone: +91 89045 28655', 115, ownerY);
 
   ownerY += 4.5;
-  doc.text('Email: dattatrimethre9449@gmail.com', 115, ownerY);
+  doc.text('Email: gnyaneshwarmethre1100@gmail.com', 115, ownerY);
 
   ownerY += 4.5;
   doc.text(`Quote Reference: ${quoteId}`, 115, ownerY);

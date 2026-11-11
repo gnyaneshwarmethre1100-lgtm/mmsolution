@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { useStore } from '../store/useStore';
@@ -7,16 +7,18 @@ import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import toast from 'react-hot-toast';
 import { MapPin, Navigation, Search, Loader2, Compass, AlertTriangle, CheckCircle2, AlertCircle, WifiOff, Cloud, RefreshCw } from 'lucide-react';
 import { generateQuotePDF } from '../lib/pdfGenerator';
-import { notifyNewOrder } from '../lib/notifications';
-import { saveOrderWithFallback, syncOfflineOrders } from '../lib/orderStorage';
+import { notifyNewOrder, notifyNewOrderTelegram, ADMIN_NOTIFICATION_EMAILS } from '../lib/notifications';
+import { saveOrderWithFallback, syncOfflineOrders, isDuplicateOrderSubmission } from '../lib/orderStorage';
 import { saveUserWithFallback, getRealUserEmail, findLocalUserByEmail, isUserBlocked } from '../lib/userStorage';
 import { isGuestUser, guardOrderAction } from '../lib/authGuard';
 import { getPublicAppUrl } from '../lib/appUrl';
 import { safeLocalStorageGet, safeLocalStorageSet } from '../lib/safeStorage';
 import { BlockedCustomerNoticeModal } from '../components/BlockedCustomerNoticeModal';
+import { sanitizeBottleSize, validateIndianPhone } from '../types';
 import { 
   calculateStatementBillAmount, 
   bottlesToBoxes, 
+  boxesToBottles,
   STATEMENT_BILL_RATE_PER_BOX, 
   formatINR 
 } from '../lib/statementPricing';
@@ -25,6 +27,7 @@ export default function Checkout() {
   const { state } = useLocation();
   const navigate = useNavigate();
   const { user, language, login } = useStore();
+  const isSubmittingRef = useRef(false);
   
   // Auto-fetch user details from sign-up / profile state
   const signUpName = (user?.name && user.name !== 'Customer' && user.name !== 'Guest') ? user.name : '';
@@ -164,7 +167,8 @@ export default function Checkout() {
 
   const defaultOrderData = {
     size: '500ml',
-    quantity: 100,
+    quantity: 12,
+    boxes: 1,
     brandingType: 'Custom Printed Label',
     requireApproval: true,
     requiredDate: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
@@ -179,7 +183,7 @@ export default function Checkout() {
     }
   };
 
-  const orderData = state?.orderData || (() => {
+  const rawOrderData = state?.orderData || (() => {
     try {
       const cached = safeLocalStorageGet('mm_pending_checkout_order');
       if (cached) return JSON.parse(cached);
@@ -187,8 +191,18 @@ export default function Checkout() {
     return defaultOrderData;
   })();
 
-  const orderBoxes = Math.max(1, Number(orderData.boxes) || bottlesToBoxes(orderData.quantity || 12));
-  const totalBillAmount = Number(orderData.totalAmount) || calculateStatementBillAmount(orderBoxes);
+  const safeBottleSize = sanitizeBottleSize(rawOrderData.size);
+  const orderBoxes = Math.max(1, Number(rawOrderData.boxes) || bottlesToBoxes(rawOrderData.quantity || 12));
+  const safeQuantity = Math.max(12, Number(rawOrderData.quantity) || boxesToBottles(orderBoxes));
+  const totalBillAmount = Number(rawOrderData.totalAmount) || calculateStatementBillAmount(orderBoxes);
+
+  const orderData = {
+    ...rawOrderData,
+    size: safeBottleSize,
+    boxes: orderBoxes,
+    quantity: safeQuantity,
+    totalAmount: totalBillAmount,
+  };
 
   const validateKarnatakaPincode = (pin: string) => {
     if (!pin) return '';
@@ -540,8 +554,8 @@ export default function Checkout() {
       highlightAndScrollTo('checkout-name-input', language === 'en' ? 'Please enter your contact name.' : 'ದಯವಿಟ್ಟು ನಿಮ್ಮ ಹೆಸರನ್ನು ನಮೂದಿಸಿ.');
       return;
     }
-    if (!phone || !phone.trim()) {
-      highlightAndScrollTo('checkout-phone-input', language === 'en' ? 'Please enter contact phone number.' : 'ದಯವಿಟ್ಟು ಫೋನ್ ಸಂಖ್ಯೆಯನ್ನು ನಮೂದಿಸಿ.');
+    if (!phone || !phone.trim() || !validateIndianPhone(phone)) {
+      highlightAndScrollTo('checkout-phone-input', language === 'en' ? 'Please enter a valid 10-digit mobile number.' : 'ದಯವಿಟ್ಟು ಸರಿಯಾದ 10 ಅಂಕಿಗಳ ಮೊಬೈಲ್ ಸಂಖ್ಯೆಯನ್ನು ನಮೂದಿಸಿ.');
       return;
     }
     if (!restaurantName || !restaurantName.trim()) {
@@ -572,8 +586,8 @@ export default function Checkout() {
         restaurantName: restaurantName,
         deliveryAddress: address,
         pincode: pincode,
-        bottleSize: orderData.size,
-        quantity: orderData.quantity,
+        bottleSize: safeBottleSize,
+        quantity: safeQuantity,
         boxes: orderBoxes,
         ratePerBox: STATEMENT_BILL_RATE_PER_BOX,
         totalAmount: totalBillAmount,
@@ -594,6 +608,10 @@ export default function Checkout() {
 
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (isSubmittingRef.current || loading || showSuccessAnim) {
+      return;
+    }
     
     // Check if customer or identifier is blocked from ordering
     if (isUserBlocked(user) || isUserBlocked(phone) || (email && isUserBlocked(email))) {
@@ -605,8 +623,8 @@ export default function Checkout() {
       highlightAndScrollTo('checkout-name-input', language === 'en' ? 'Please enter your contact name.' : 'ದಯವಿಟ್ಟು ನಿಮ್ಮ ಹೆಸರನ್ನು ನಮೂದಿಸಿ.');
       return;
     }
-    if (!phone || !phone.trim()) {
-      highlightAndScrollTo('checkout-phone-input', language === 'en' ? 'Please enter contact phone number.' : 'ದಯವಿಟ್ಟು ಫೋನ್ ಸಂಖ್ಯೆಯನ್ನು ನಮೂದಿಸಿ.');
+    if (!phone || !phone.trim() || !validateIndianPhone(phone)) {
+      highlightAndScrollTo('checkout-phone-input', language === 'en' ? 'Please enter a valid 10-digit mobile number.' : 'ದಯವಿಟ್ಟು ಸರಿಯಾದ 10 ಅಂಕಿಗಳ ಮೊಬೈಲ್ ಸಂಖ್ಯೆಯನ್ನು ನಮೂದಿಸಿ.');
       return;
     }
     if (!restaurantName || !restaurantName.trim()) {
@@ -628,6 +646,30 @@ export default function Checkout() {
       return;
     }
 
+    const candidatePayload = {
+      boxes: orderBoxes,
+      size: safeBottleSize,
+      items: [{ bottle_size: safeBottleSize, quantity: safeQuantity, boxes: orderBoxes }],
+      customer_details: {
+        name: name.trim(),
+        phone: phone.trim(),
+        restaurant_name: restaurantName.trim(),
+      }
+    };
+
+    const existingDuplicate = isDuplicateOrderSubmission(candidatePayload, 60000);
+    if (existingDuplicate) {
+      toast.success(
+        language === 'en'
+          ? `Order #${existingDuplicate.order_id} was already submitted moments ago! Redirecting to My Orders...`
+          : `ಆರ್ಡರ್ #${existingDuplicate.order_id} ಈಗಾಗಲೇ ಸಲ್ಲಿಕೆಯಾಗಿದೆ!`,
+        { duration: 4000 }
+      );
+      navigate('/my-orders');
+      return;
+    }
+
+    isSubmittingRef.current = true;
     setLoading(true);
 
     try {
@@ -639,27 +681,27 @@ export default function Checkout() {
       let loginPhone = user?.phone || phone || '';
 
       if (!activeUserId) {
-        // Create a guest session to seamlessly route the restaurant owner to "My Orders"
         const guestId = `guest_${Math.floor(100000 + Math.random() * 900000)}`;
         const guestUser = {
           id: guestId,
           role: 'customer' as const,
-          name: name,
-          phone: phone,
-          restaurant_name: restaurantName,
-          address_line: address,
-          pincode: pincode,
+          name: name.trim(),
+          phone: phone.trim(),
+          restaurant_name: restaurantName.trim(),
+          address_line: address.trim(),
+          pincode: pincode.trim(),
           created_at: new Date().toISOString()
         };
         login(guestUser);
         activeUserId = guestId;
         loginEmail = realSignUpGmail || 'Guest / Not Registered';
-        loginPhone = phone || 'Guest / Not Registered';
+        loginPhone = phone.trim() || 'Guest / Not Registered';
       }
 
       const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
 
       const newOrder = {
+        id: orderId,
         order_id: orderId,
         user_id: activeUserId,
         status: 'Pending',
@@ -670,8 +712,8 @@ export default function Checkout() {
         payment_status: 'Pending',
         required_date: orderData.requiredDate,
         items: [{
-          bottle_size: orderData.size,
-          quantity: orderData.quantity,
+          bottle_size: safeBottleSize,
+          quantity: safeQuantity,
           boxes: orderBoxes
         }],
         branding: {
@@ -681,19 +723,19 @@ export default function Checkout() {
         },
         label_details: orderData.labelDetails || null,
         customer_details: {
-          name,
-          phone,
-          email,
-          restaurant_name: restaurantName,
-          address,
-          pincode,
+          name: name.trim(),
+          phone: phone.trim(),
+          email: email.trim(),
+          restaurant_name: restaurantName.trim(),
+          address: address.trim(),
+          pincode: pincode.trim(),
           login_email: loginEmail,
           login_phone: loginPhone
         },
         created_at: new Date().toISOString()
       };
 
-      // Save order locally and attempt Firestore save
+      // Save order locally and attempt idempotent Firestore save
       await saveOrderWithFallback(newOrder);
 
       // Clear draft states
@@ -716,15 +758,15 @@ export default function Checkout() {
       }
 
       // Save customer profile into user storage for Admin Control Room & Users Directory
-      const primaryEmail = email || (loginEmail !== 'Guest / Not Registered' ? loginEmail : undefined);
+      const primaryEmail = email.trim() || (loginEmail !== 'Guest / Not Registered' ? loginEmail : undefined);
       const customerProfile = {
-        id: (primaryEmail && primaryEmail.includes('@')) ? primaryEmail.trim().toLowerCase() : (phone || activeUserId || `user_${Date.now()}`),
-        name: name,
-        phone: phone,
+        id: (primaryEmail && primaryEmail.includes('@')) ? primaryEmail.trim().toLowerCase() : (phone.trim() || activeUserId || `user_${Date.now()}`),
+        name: name.trim(),
+        phone: phone.trim(),
         email: primaryEmail,
-        restaurant_name: restaurantName,
-        address_line: address,
-        pincode: pincode,
+        restaurant_name: restaurantName.trim(),
+        address_line: address.trim(),
+        pincode: pincode.trim(),
         role: 'customer' as const,
         created_at: new Date().toISOString()
       };
@@ -740,14 +782,14 @@ export default function Checkout() {
         safeFirestoreWrite(async () => {
           await addDoc(collection(db, 'notifications'), {
             order_id: orderId,
-            customer_name: name,
-            restaurant_name: restaurantName,
-            phone: phone,
-            email: email || '',
+            customer_name: name.trim(),
+            restaurant_name: restaurantName.trim(),
+            phone: phone.trim(),
+            email: email.trim() || '',
             amount: totalBillAmount,
             boxes: orderBoxes,
             admin_number: '9632644181',
-            admin_email: 'dattatrimethre9449@gmail.com',
+            admin_email: ADMIN_NOTIFICATION_EMAILS.join(', '),
             status: 'unread',
             created_at: serverTimestamp()
           });
@@ -759,58 +801,21 @@ export default function Checkout() {
         console.warn("Non-blocking email notice:", emailTriggerErr);
       });
 
-      // Non-blocking Telegram Push notification
-      (async () => {
-        const botToken = (import.meta as any).env.VITE_TELEGRAM_BOT_TOKEN || "8841740810:AAER7V95Cl5AWZYIRKVLrUPQ3k36O3X-ZMk";
-        const chatId = (import.meta as any).env.VITE_TELEGRAM_CHAT_ID || "5744020948";
-
-        const escapeHtml = (str: string) => {
-          return (str || '')
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;');
-        };
-
-        const telegramMessage = `<b>🚨 NEW CUSTOMER ORDER RECEIVED!</b>
-<b>Order ID:</b> <code>#${orderId}</code>
-<b>Business:</b> ${escapeHtml(restaurantName)}
-<b>Contact Owner:</b> ${escapeHtml(name)}
-<b>Phone:</b> ${escapeHtml(phone)}
-<b>Gmail:</b> ${escapeHtml(email || 'N/A')}
-<b>Address:</b> ${escapeHtml(address)}, ${escapeHtml(pincode)}
-<b>Required Date:</b> ${escapeHtml(orderData.requiredDate)}
-
-<b>Order Summary:</b>
- - Size: ${escapeHtml(orderData.size)}
- - Packaging: ${orderBoxes} Box(es) (${orderData.quantity} Bottles)
- - Official Statement Rate: ₹${STATEMENT_BILL_RATE_PER_BOX} / Box
-<b>Total Amount:</b> ₹${totalBillAmount.toFixed(2)}
-
-<a href="${getPublicAppUrl('/#/admin')}">Open Admin Dashboard</a>`;
-
-        await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            chat_id: chatId,
-            text: telegramMessage,
-            parse_mode: "HTML",
-          }),
-        });
-        console.log("Immediate Telegram notification sent to admin!");
-      })().catch(tgErr => {
+      // Non-blocking centralized Telegram Push notification via server API proxy
+      notifyNewOrderTelegram(orderId, newOrder).catch(tgErr => {
         console.warn("Non-blocking Telegram notice:", tgErr);
       });
 
       setPlacedOrderId(orderId);
       setShowSuccessAnim(true);
       
-      // Delay navigation for 4.2 seconds to display the glorious 3D flying bottle transition
+      // Delay navigation for 4.2 seconds to display the 3D flying bottle transition
       setTimeout(() => {
         navigate('/my-orders');
       }, 4200);
 
     } catch (error: any) {
+      isSubmittingRef.current = false;
       toast.error('Failed: ' + error.message);
     } finally {
       setLoading(false);

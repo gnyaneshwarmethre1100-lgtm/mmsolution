@@ -8,7 +8,7 @@ import twilio from "twilio";
 admin.initializeApp();
 
 // Configured targets for the administrator
-const ADMIN_EMAIL = "dattatrimethre9449@gmail.com";
+const ADMIN_EMAIL = "gnyaneshwarmethre1100@gmail.com, dattatrimethre9449@gmail.com";
 const ADMIN_PHONE = "+919632644181"; // Designated admin number with country prefix
 
 /**
@@ -43,7 +43,7 @@ async function logToFirestore(action: string, status: "success" | "error" | "inf
 
 /**
  * Triggered when a new order is added to Firestore.
- * Dispatches an Email (dattatrimethre9449@gmail.com) and an SMS (9632644181).
+ * Dispatches an Email (gnyaneshwarmethre1100@gmail.com, dattatrimethre9449@gmail.com) and an SMS (9632644181).
  */
 export const onNewOrderPlaced = onDocumentCreated({
   document: "orders/{orderId}",
@@ -76,29 +76,29 @@ export const onNewOrderPlaced = onDocumentCreated({
   const items = orderData.items || [];
   
   items.forEach((item: any, idx: number) => {
-    const paperType = item.paperType || "Standard";
-    const thickness = item.thickness || "N/A";
-    const lamination = item.lamination || "None";
-    const quantity = item.quantity || 0;
-    const price = item.price || 0;
+    const bottleSize = item.bottle_size || item.size || orderData.size || "500ml";
+    const quantity = Number(item.quantity || 12);
+    const boxes = Number(item.boxes || orderData.boxes || Math.max(1, Math.ceil(quantity / 12)));
+    const price = Number(item.price || ((boxes * 100) - 0.01)).toFixed(2);
 
     itemsHtml += `
       <tr style="border-bottom: 1px solid #e2e8f0;">
         <td style="padding: 12px 8px; font-size: 14px; color: #1e293b;">#${idx + 1}</td>
         <td style="padding: 12px 8px; font-size: 14px; color: #1e293b;">
-          <strong>${paperType} Paper</strong><br/>
-          <span style="font-size: 12px; color: #64748b;">Thickness: ${thickness} | Lamination: ${lamination}</span>
+          <strong>${bottleSize} Packaged Drinking Water</strong><br/>
+          <span style="font-size: 12px; color: #64748b;">Packaging: ${boxes} Box(es) (${quantity} Bottles) • Rate: ₹99.99/Box</span>
         </td>
-        <td style="padding: 12px 8px; font-size: 14px; color: #1e293b; text-align: center;">${quantity}</td>
+        <td style="padding: 12px 8px; font-size: 14px; color: #1e293b; text-align: center;">${boxes} Box(es)</td>
         <td style="padding: 12px 8px; font-size: 14px; color: #1e293b; text-align: right;">₹${price}</td>
       </tr>
     `;
 
-    itemsText += ` - ${paperType} (${thickness}, ${lamination}) x${quantity} (₹${price})\n`;
+    itemsText += ` - ${bottleSize} Water: ${boxes} Box(es) / ${quantity} Bottles (₹${price})\n`;
   });
 
   // Calculate total amount if available
-  const totalAmount = items.reduce((sum: number, item: any) => sum + (item.price || 0), 0);
+  const totalBoxes = Number(orderData.boxes || 1);
+  const totalAmount = Number(orderData.total_amount || orderData.totalAmount || ((totalBoxes * 100) - 0.01)).toFixed(2);
 
   // --- 1. SEND EMAIL NOTIFICATION (Nodemailer) ---
   const smtpUser = getCleanEnvVar("SMTP_USER");

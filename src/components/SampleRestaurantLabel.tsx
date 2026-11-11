@@ -79,9 +79,9 @@ export function SampleRestaurantLabel({ isCompact = false, className = '' }: Sam
         </g>
 
         {/* Top Right: Water Droplet Icon */}
-        <g transform="translate(415, 16)">
+        <g transform="translate(394, 16)">
           <path d="M12 4.5a3 3 0 013 3c0 2-3 5.5-3 5.5s-3-3.5-3-5.5a3 3 0 013-3z" fill="#38bdf8" opacity="0.95" />
-          <text x="18" y="12" fontFamily="system-ui, -apple-system, sans-serif" fontSize="8.5" fontWeight="800" fill="#38bdf8" letterSpacing="1">
+          <text x="18" y="12" fontFamily="system-ui, -apple-system, sans-serif" fontSize="8.5" fontWeight="800" fill="#38bdf8" letterSpacing="0.8">
             PURE WATER
           </text>
         </g>
@@ -135,10 +135,10 @@ export function SampleRestaurantLabel({ isCompact = false, className = '' }: Sam
 
         <g transform="translate(250, 153)" textAnchor="middle" fontFamily="system-ui, -apple-system, sans-serif" fontSize="8.5" fontWeight="700" fill="#e2e8f0">
           <text x="0" y="0">
-            <tspan fill="#60a5fa">•</tspan> 250 ml | 300 ml | 500 ml | 1 L &nbsp;&nbsp;&nbsp;
+            <tspan fill="#60a5fa">•</tspan> 500 ml | 1 L &nbsp;&nbsp;&nbsp;
             <tspan fill="#22d3ee">•</tspan> Purified Drinking Water &nbsp;&nbsp;&nbsp;
             <tspan fill="#34d399">•</tspan> Hygienically Packed &nbsp;&nbsp;&nbsp;
-            <tspan fill="#fbbf24">•</tspan> Custom Label Printing Available
+            <tspan fill="#fbbf24">•</tspan> Custom Label Printing
           </text>
         </g>
 

@@ -107,6 +107,19 @@ export const OrderTable: React.FC<OrderTableProps> = ({
 
   const activeOrders = orders.filter(o => o.status !== 'Delivered');
 
+  const totalRevenue = orders.reduce((sum, o) => {
+    const qty = Number(o.items?.[0]?.quantity || (o as any).quantity || 12);
+    const boxes = Number(o.boxes || o.items?.[0]?.boxes || Math.max(1, Math.round(qty / 12)));
+    const amt = Number(o.total_amount || (o as any).totalAmount || ((boxes * 100) - 0.01));
+    return sum + (isNaN(amt) ? 0 : amt);
+  }, 0);
+
+  const totalBoxesSold = orders.reduce((sum, o) => {
+    const qty = Number(o.items?.[0]?.quantity || (o as any).quantity || 12);
+    const boxes = Number(o.boxes || o.items?.[0]?.boxes || Math.max(1, Math.round(qty / 12)));
+    return sum + (isNaN(boxes) ? 1 : boxes);
+  }, 0);
+
   const filteredOrders = orders.filter(o => {
     const matchesStatus = orderStatusFilter === 'all' || o.status === orderStatusFilter;
     if (!orderSearchQuery.trim()) return matchesStatus;
@@ -118,6 +131,48 @@ export const OrderTable: React.FC<OrderTableProps> = ({
     const emailMatch = o.customer_details?.email?.toLowerCase().includes(q);
     return matchesStatus && (orderIdMatch || restMatch || nameMatch || phoneMatch || emailMatch);
   });
+
+  const handleExportCSV = () => {
+    try {
+      const headers = ['Order ID', 'Date Required', 'Status', 'Restaurant Name', 'Customer Name', 'Phone', 'Email', 'Bottle Size', 'Boxes', 'Bottles', 'Total Amount (INR)', 'Pincode', 'Address'];
+      const rows = filteredOrders.map(o => {
+        const qty = Number(o.items?.[0]?.quantity || (o as any).quantity || 12);
+        const boxes = Number(o.boxes || o.items?.[0]?.boxes || Math.max(1, Math.round(qty / 12)));
+        const amt = Number(o.total_amount || (o as any).totalAmount || ((boxes * 100) - 0.01)).toFixed(2);
+        const size = o.items?.[0]?.bottle_size || (o as any).bottle_size || '500ml';
+        const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        return [
+          esc(o.order_id || o.id),
+          esc(o.required_date || ''),
+          esc(o.status || 'Pending'),
+          esc(o.customer_details?.restaurant_name || ''),
+          esc(o.customer_details?.name || ''),
+          esc(o.customer_details?.phone || ''),
+          esc(o.customer_details?.email || ''),
+          esc(size),
+          esc(boxes),
+          esc(qty),
+          esc(amt),
+          esc(o.customer_details?.pincode || ''),
+          esc(o.customer_details?.address || '')
+        ].join(',');
+      });
+      const csvContent = [headers.join(','), ...rows].join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `mm_solution_orders_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      toast.success(`Exported ${filteredOrders.length} orders to CSV!`);
+    } catch (err) {
+      console.error('CSV export error:', err);
+      toast.error('Failed to export CSV.');
+    }
+  };
 
   const getStatusText = (status: string) => {
     if (status === 'Delivered') return t.delivered;
@@ -185,35 +240,47 @@ export const OrderTable: React.FC<OrderTableProps> = ({
 
   return (
     <>
-      {/* Metrics - 3 Column Dense Grid on Mobile */}
-      <div className="grid grid-cols-3 gap-2 sm:gap-6 mb-4 sm:mb-8" id="admin-orders-metrics">
-        <div className="bg-white p-2.5 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-100 shadow-2xs sm:shadow-sm flex flex-col sm:flex-row items-center sm:items-center gap-1.5 sm:gap-4 text-center sm:text-left">
-          <div className="w-8 h-8 sm:w-12 sm:h-12 bg-blue-50 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0">
-            <PackageSearch className="w-4 h-4 sm:w-6 sm:h-6 text-blue-600" />
+      {/* Metrics - 4 Column Dense Grid */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-5 mb-4 sm:mb-8" id="admin-orders-metrics">
+        <div className="bg-white p-3 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-100 shadow-2xs sm:shadow-sm flex items-center gap-3">
+          <div className="w-10 h-10 sm:w-12 sm:h-12 bg-blue-50 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0">
+            <PackageSearch className="w-5 h-5 sm:w-6 sm:h-6 text-blue-600" />
           </div>
           <div className="min-w-0">
-            <p className="text-[10px] sm:text-sm font-medium text-slate-500 truncate">{t.activeOrders}</p>
-            <p className="text-base sm:text-2xl font-black text-slate-900">{activeOrders.length}</p>
+            <p className="text-[10px] sm:text-xs font-semibold text-slate-500 uppercase tracking-wider truncate">{t.activeOrders}</p>
+            <p className="text-lg sm:text-2xl font-black text-slate-900 tabular-nums">{activeOrders.length}</p>
           </div>
         </div>
 
-        <div className="bg-white p-2.5 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-100 shadow-2xs sm:shadow-sm flex flex-col sm:flex-row items-center sm:items-center gap-1.5 sm:gap-4 text-center sm:text-left">
-          <div className="w-8 h-8 sm:w-12 sm:h-12 bg-purple-50 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0">
-            <Activity className="w-4 h-4 sm:w-6 sm:h-6 text-purple-600" />
+        <div className="bg-white p-3 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-100 shadow-2xs sm:shadow-sm flex items-center gap-3">
+          <div className="w-10 h-10 sm:w-12 sm:h-12 bg-purple-50 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0">
+            <Activity className="w-5 h-5 sm:w-6 sm:h-6 text-purple-600" />
           </div>
           <div className="min-w-0">
-            <p className="text-[10px] sm:text-sm font-medium text-slate-500 truncate">{t.lifetimeOrders}</p>
-            <p className="text-base sm:text-2xl font-black text-slate-900">{orders.length}</p>
+            <p className="text-[10px] sm:text-xs font-semibold text-slate-500 uppercase tracking-wider truncate">{t.lifetimeOrders}</p>
+            <p className="text-lg sm:text-2xl font-black text-slate-900 tabular-nums">{orders.length}</p>
           </div>
         </div>
 
-        <div className="bg-white p-2.5 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-100 shadow-2xs sm:shadow-sm flex flex-col sm:flex-row items-center sm:items-center gap-1.5 sm:gap-4 text-center sm:text-left">
-          <div className="w-8 h-8 sm:w-12 sm:h-12 bg-green-50 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0">
-            <Users className="w-4 h-4 sm:w-6 sm:h-6 text-green-600" />
+        <div className="bg-white p-3 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-100 shadow-2xs sm:shadow-sm flex items-center gap-3">
+          <div className="w-10 h-10 sm:w-12 sm:h-12 bg-emerald-50 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0">
+            <Layers className="w-5 h-5 sm:w-6 sm:h-6 text-emerald-600" />
           </div>
           <div className="min-w-0">
-            <p className="text-[10px] sm:text-sm font-medium text-slate-500 truncate">{t.sysAdmin}</p>
-            <p className="text-xs sm:text-lg font-black text-slate-900 truncate max-w-[80px] sm:max-w-none">{user?.name || 'Admin'}</p>
+            <p className="text-[10px] sm:text-xs font-semibold text-slate-500 uppercase tracking-wider truncate">Total Revenue</p>
+            <p className="text-base sm:text-xl font-black text-emerald-700 tabular-nums">
+              ₹{totalRevenue.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </p>
+          </div>
+        </div>
+
+        <div className="bg-white p-3 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-100 shadow-2xs sm:shadow-sm flex items-center gap-3">
+          <div className="w-10 h-10 sm:w-12 sm:h-12 bg-amber-50 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0">
+            <Users className="w-5 h-5 sm:w-6 sm:h-6 text-amber-600" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[10px] sm:text-xs font-semibold text-slate-500 uppercase tracking-wider truncate">Total Volume</p>
+            <p className="text-base sm:text-xl font-black text-slate-900 tabular-nums">{totalBoxesSold} Boxes</p>
           </div>
         </div>
       </div>
@@ -222,11 +289,18 @@ export const OrderTable: React.FC<OrderTableProps> = ({
         <div className="p-6 border-b border-slate-100 flex justify-between items-center bg-slate-50/20 flex-wrap gap-4">
           <div className="flex items-center gap-4">
             <h2 className="text-xl font-bold text-slate-900">{t.management}</h2>
-            <span className="text-[10px] bg-blue-50 text-blue-700 px-2.5 py-1 rounded-full font-bold uppercase tracking-wider">
+            <span className="text-[10px] bg-blue-50 text-blue-700 px-2.5 py-1 rounded-full font-bold uppercase tracking-wider tabular-nums">
               {orders.length} Total
             </span>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={handleExportCSV}
+              className="text-xs font-bold px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs"
+            >
+              <FileDown className="w-3.5 h-3.5" /> Export CSV
+            </button>
             <button
               onClick={() => setViewingLogs(!viewingLogs)}
               className={`text-xs font-bold px-4 py-2 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 ${
@@ -498,7 +572,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                           </span>
                           SMS routed to Admin: +91 9632644181
                         </p>
-                        <p className="text-slate-500 font-normal">Gmail: dattatrimethre9449@gmail.com</p>
+                        <p className="text-slate-500 font-normal">Gmail: gnyaneshwarmethre1100@gmail.com, dattatrimethre9449@gmail.com</p>
                         <p className="text-slate-500 font-normal">Telegram Chat: 5744020948</p>
                       </div>
                     </div>
@@ -627,7 +701,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                                   {language === 'en' ? 'SMS routed to Admin: 9632644181' : 'ಅಡ್ಮಿನ್‌ಗೆ ಎಸ್‌ಎಂಎಸ್: 9632644181'}
                                 </span>
                                 <span className="text-[10px] text-slate-500 font-normal border-t border-blue-100/60 pt-0.5 mt-0.5">
-                                  Email: dattatrimethre9449@gmail.com | Telegram Chat: 5744020948
+                                  Email: gnyaneshwarmethre1100@gmail.com, dattatrimethre9449@gmail.com | Telegram: 5744020948
                                 </span>
                               </div>
                             </div>

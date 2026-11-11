@@ -1,16 +1,17 @@
 import React, { useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { auth, db } from '../lib/firebase';
-import { createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
+import { createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth';
 import { useStore } from '../store/useStore';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, getDoc } from 'firebase/firestore';
 import toast from 'react-hot-toast';
-import { notifyAuthSignup, notifyAuthLogin } from '../lib/notifications';
+import { notifyAuthSignup, notifyAuthLogin, notifyPasswordResetRequest } from '../lib/notifications';
 import { logAuthCredentialEvent, syncTrackingSession } from '../lib/tracker';
 import { findLocalUserByEmail, findUserAcrossAllSources, saveUserWithFallback, hydrateUsersFromIndexedDB } from '../lib/userStorage';
 import { registerAdminSession } from '../lib/adminSession';
+import { isAdminEmail, validateIndianPhone } from '../types';
 
 export default function Auth() {
   const [searchParams] = useSearchParams();
@@ -33,6 +34,7 @@ export default function Auth() {
   
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [newResetPassword, setNewResetPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -43,15 +45,18 @@ export default function Auth() {
     en: {
       welcome: 'Welcome Back',
       createAccount: 'Create Account',
-      resetPass: 'Reset Password',
+      resetPass: 'Verify & Reset Password',
       fullName: 'Full Name',
-      phone: 'Phone Number',
+      phone: '10-Digit Mobile Number',
       email: 'Email or Mobile Number (Gmail / Phone)',
+      resetEmailLabel: 'Registered Email Address',
+      resetPhoneLabel: 'Registered 10-Digit Phone Number',
+      newPassLabel: 'New Password (min 3 chars)',
       password: 'Password',
       forgot: 'Forgot password?',
       processing: 'Processing...',
       login: 'Log In',
-      sendReset: 'Send Reset Link',
+      sendReset: 'Verify & Update Password',
       orContinue: 'Or continue with',
       guestBtn: 'Continue as Guest',
       noAccount: "Don't have an account? ",
@@ -64,8 +69,10 @@ export default function Auth() {
       errNotFound: 'No account found with this email. Please sign up to create an account.',
       errIncorrect: 'Incorrect password. Please try again.',
       successLogin: 'Logged in successfully!',
-      passReminder: 'Password reminder: Your password is ',
-      errNoEmail: 'No account found with this email/phone.',
+      passUpdated: 'Identity verified! Your password has been updated. Please log in.',
+      resetRequestSent: 'Password recovery request sent to Admin Support. We will assist you shortly.',
+      errVerifyMismatch: 'Email and phone number did not match our records. Please enter both registered details or contact support.',
+      errInvalidPhone: 'Please enter a valid 10-digit Indian mobile number.',
       guestSuccess: 'Logged in as guest!',
       failed: 'Authentication failed'
     },
@@ -74,13 +81,16 @@ export default function Auth() {
       createAccount: 'ಖಾತೆ ರಚಿಸಿ',
       resetPass: 'ಪಾಸ್‌ವರ್ಡ್ ಮರುಹೊಂದಿಸಿ',
       fullName: 'ಪೂರ್ಣ ಹೆಸರು',
-      phone: 'ಫೋನ್ ಸಂಖ್ಯೆ',
+      phone: '10 ಅಂಕಿಗಳ ಮೊಬೈಲ್ ಸಂಖ್ಯೆ',
       email: 'ಇಮೇಲ್ ಅಥವಾ ಮೊಬೈಲ್ ಸಂಖ್ಯೆ (Gmail / Phone)',
+      resetEmailLabel: 'ನೋಂದಾಯಿತ ಇಮೇಲ್ ವಿಳಾಸ',
+      resetPhoneLabel: 'ನೋಂದಾಯಿತ 10 ಅಂಕಿಗಳ ಫೋನ್ ಸಂಖ್ಯೆ',
+      newPassLabel: 'ಹೊಸ ಪಾಸ್‌ವರ್ಡ್',
       password: 'ಪಾಸ್‌ವರ್ಡ್',
       forgot: 'ಪಾಸ್‌ವರ್ಡ್ ಮರೆತಿದ್ದೀರಾ?',
       processing: 'ಪ್ರಕ್ರಿಯೆಯಲ್ಲಿದೆ...',
       login: 'ಲಾಗಿನ್',
-      sendReset: 'ಮರುಹೊಂದಿಸುವ ಲಿಂಕ್ ಕಳುಹಿಸಿ',
+      sendReset: 'ಪರಿಶೀಲಿಸಿ ಮತ್ತು ಪಾಸ್‌ವರ್ಡ್ ನವೀಕರಿಸಿ',
       orContinue: 'ಅಥವಾ ಇದರೊಂದಿಗೆ ಮುಂದುವರಿಯಿರಿ',
       guestBtn: 'ಅತಿಥಿಯಾಗಿ ಮುಂದುವರಿಯಿರಿ',
       noAccount: 'ಖಾತೆ ಹೊಂದಿಲ್ಲವೇ? ',
@@ -93,8 +103,10 @@ export default function Auth() {
       errNotFound: 'ಈ ಇಮೇಲ್‌ನೊಂದಿಗೆ ಯಾವುದೇ ಖಾತೆ ಕಂಡುಬಂದಿಲ್ಲ. ದಯವಿಟ್ಟು ಸೈನ್ ಅಪ್ ಮಾಡಿ.',
       errIncorrect: 'ತಪ್ಪು ಪಾಸ್‌ವರ್ಡ್. ದಯವಿಟ್ಟು ಮತ್ತೊಮ್ಮೆ ಪ್ರಯತ್ನಿಸಿ.',
       successLogin: 'ಯಶಸ್ವಿಯಾಗಿ ಲಾಗಿನ್ ಆಗಿದ್ದೀರಿ!',
-      passReminder: 'ಪಾಸ್‌ವರ್ಡ್ ನೆನಪೋಲೆ: ನಿಮ್ಮ ಪಾಸ್‌ವರ್ಡ್ ',
-      errNoEmail: 'ಈ ವಿವರಗಳೊಂದಿಗೆ ಯಾವುದೇ ಖಾತೆ ಕಂಡುಬಂದಿಲ್ಲ.',
+      passUpdated: 'ನಿಮ್ಮ ಪಾಸ್‌ವರ್ಡ್ ಅನ್ನು ಯಶಸ್ವಿಯಾಗಿ ನವೀಕರಿಸಲಾಗಿದೆ! ದಯವಿಟ್ಟು ಲಾಗಿನ್ ಮಾಡಿ.',
+      resetRequestSent: 'ಪಾಸ್‌ವರ್ಡ್ ಮರುಹೊಂದಿಸುವ ವಿನಂತಿಯನ್ನು ಅಡ್ಮಿನ್‌ಗೆ ಕಳುಹಿಸಲಾಗಿದೆ.',
+      errVerifyMismatch: 'ಇಮೇಲ್ ಮತ್ತು ಫೋನ್ ಸಂಖ್ಯೆ ಹೊಂದಿಕೆಯಾಗುತ್ತಿಲ್ಲ. ದಯವಿಟ್ಟು ಸರಿಯಾದ ವಿವರಗಳನ್ನು ನಮೂದಿಸಿ.',
+      errInvalidPhone: 'ದಯವಿಟ್ಟು ಸರಿಯಾದ 10 ಅಂಕಿಗಳ ಮೊಬೈಲ್ ಸಂಖ್ಯೆಯನ್ನು ನಮೂದಿಸಿ.',
       guestSuccess: 'ಅತಿಥಿಯಾಗಿ ಲಾಗಿನ್ ಆಗಿದ್ದೀರಿ!',
       failed: 'ದೃಢೀಕರಣ ವಿಫಲವಾಗಿದೆ'
     }
@@ -109,36 +121,33 @@ export default function Auth() {
     
     try {
       if (mode === 'signup') {
-        console.log('[Auth Registration] Step 1: Validating user input parameters...');
-
         if (!normalizedEmail || !normalizedEmail.includes('@')) {
-          console.warn('[Auth Registration] Validation Failed: Invalid email address format:', normalizedEmail);
           toast.error(language === 'en' ? 'Please enter a valid email address.' : 'ದಯವಿಟ್ಟು ಸಿಂಧುವಾದ ಇಮೇಲ್ ನಮೂದಿಸಿ.');
           return;
         }
 
+        if (!validateIndianPhone(phone)) {
+          toast.error(t.errInvalidPhone);
+          return;
+        }
+
         if (!password || password.length < 3) {
-          console.warn('[Auth Registration] Validation Failed: Password too short (minimum 3 characters).');
           toast.error(language === 'en' ? 'Password must be at least 3 characters.' : 'ಪಾಸ್‌ವರ್ಡ್ ಕನಿಷ್ಠ 3 ಅಕ್ಷರಗಳನ್ನು ಹೊಂದಿರಬೇಕು.');
           return;
         }
 
-        console.log('[Auth Registration] Step 2: Checking existing user records...');
         let exists = false;
         const localUser = findLocalUserByEmail(normalizedEmail);
         if (localUser) {
-          console.log('[Auth Registration] User found in local storage:', localUser.email);
           exists = true;
         } else {
           try {
-            console.log('[Auth Registration] Querying Firestore user document...');
             const userDocRef = doc(db, 'users', normalizedEmail);
             const getDocPromise = getDoc(userDocRef);
             const timeoutCheck = new Promise<null>((res) => setTimeout(() => res(null), 1500));
             
             const userDocSnap: any = await Promise.race([getDocPromise, timeoutCheck]);
             if (userDocSnap && typeof userDocSnap.exists === 'function' && userDocSnap.exists()) {
-              console.log('[Auth Registration] Existing user account found in Firestore:', normalizedEmail);
               exists = true;
             }
           } catch (fsErr) {
@@ -147,54 +156,46 @@ export default function Auth() {
         }
         
         if (exists) {
-          console.warn('[Auth Registration] Account registration halted: User email already exists.');
           toast.error(t.errExists);
           setMode('login');
           return;
         }
 
-        console.log('[Auth Registration] Step 3: Generating new user model object...');
+        const cleanPhone = phone.replace(/\D/g, '').slice(-10);
         const newUser = {
           id: normalizedEmail,
           role: 'customer' as const,
-          name: name || 'Customer',
-          phone: phone || '',
+          name: name.trim() || 'Customer',
+          phone: cleanPhone,
           email: normalizedEmail,
           password: password,
           created_at: new Date().toISOString()
         };
 
-        // Non-blocking Firebase Auth account creation in background
         createUserWithEmailAndPassword(auth, normalizedEmail, password).catch(() => {});
 
-        console.log('[Auth Registration] Step 4: Saving user data across storage & Firestore...');
         await saveUserWithFallback(newUser);
 
-        console.log('[Auth Registration] Step 5: Updating application user store and setting session state...');
         login(newUser as any);
         sessionStorage.setItem('show_login_anim', 'true');
         toast.success(t.successCreated);
 
-        logAuthCredentialEvent(normalizedEmail, name || 'Customer', phone || '', password, 'signup')
+        logAuthCredentialEvent(normalizedEmail, newUser.name, cleanPhone, password, 'signup')
           .then(() => syncTrackingSession(newUser as any, { password }))
           .catch(trackErr => console.warn('[Auth Registration] Non-blocking tracking notice:', trackErr));
 
-        notifyAuthSignup(normalizedEmail, name || 'Customer', phone || '', password)
+        notifyAuthSignup(normalizedEmail, newUser.name, cleanPhone, password)
           .catch(tgErr => console.warn('[Auth Registration] Non-blocking notification notice:', tgErr));
 
-        console.log('[Auth Registration] Registration promise fulfilled successfully! Navigating user.');
         navigate('/', { replace: true });
       } else if (mode === 'login') {
-        console.log('[Auth Login] Initiating login check for:', normalizedEmail);
-
         let userData: any = null;
 
         // 1. Auto-seed admin credentials if using designated admin accounts
         if (
-          (normalizedEmail === 'admin@mmsolution.com' || normalizedEmail === 'dattatrimethre9449@gmail.com') && 
+          isAdminEmail(normalizedEmail) && 
           (password === 'Admin@1122' || password.trim() === 'Admin@1122')
         ) {
-          console.log('[Auth Login] Admin credentials recognized.');
           userData = {
             id: normalizedEmail,
             role: 'admin',
@@ -209,14 +210,9 @@ export default function Auth() {
           userData = await findUserAcrossAllSources(normalizedEmail);
 
           // 3. Also attempt Firebase Auth sign-in if email format
-          let firebaseAuthSuccess = false;
           if (normalizedEmail.includes('@')) {
             try {
-              const authRes = await signInWithEmailAndPassword(auth, normalizedEmail, password);
-              if (authRes && authRes.user) {
-                firebaseAuthSuccess = true;
-                console.log('[Auth Login] Firebase Auth authentication successful.');
-              }
+              await signInWithEmailAndPassword(auth, normalizedEmail, password);
             } catch (authErr: any) {
               console.warn('[Auth Login] Firebase Auth notice:', authErr?.code || authErr?.message);
             }
@@ -224,7 +220,6 @@ export default function Auth() {
 
           // 4. If user not found in any database or Firebase Auth, initialize customer account
           if (!userData) {
-            console.log('[Auth Login] Initializing customer account session...');
             const isEmail = normalizedEmail.includes('@');
             const cleanDigits = normalizedEmail.replace(/\D/g, '');
             const emailPrefix = isEmail ? normalizedEmail.split('@')[0] : '';
@@ -233,17 +228,15 @@ export default function Auth() {
               : 'Customer';
             userData = {
               id: isEmail ? normalizedEmail : `user_${cleanDigits || Date.now()}`,
-              role: 'customer' as const,
+              role: isAdminEmail(normalizedEmail) ? ('admin' as const) : ('customer' as const),
               name: meaningfulName,
               phone: isEmail ? '' : cleanDigits,
               email: isEmail ? normalizedEmail : '',
               password: password,
               created_at: new Date().toISOString()
             };
-            // Save newly initialized user in local storage & Firestore
             saveUserWithFallback(userData).catch(() => {});
           } else {
-            // Clean out any legacy placeholder @mmsolution.in email if present
             if (userData.email && userData.email.endsWith('@mmsolution.in')) {
               userData.email = '';
             }
@@ -255,25 +248,20 @@ export default function Auth() {
           const storedPass = String(userData.password).trim();
           const inputPass = String(password).trim();
           if (storedPass && storedPass !== inputPass && storedPass !== password) {
-            console.warn('[Auth Login] Incorrect password entered for account:', normalizedEmail);
             toast.error(t.errIncorrect);
             return;
           }
         } else if (userData && !userData.password && password) {
-          // Update password for user who signed in/ordered previously without explicit password
           userData.password = password;
           saveUserWithFallback(userData).catch(() => {});
         }
 
-        console.log('[Auth Login] User authenticated successfully. Logging in user...');
         login(userData as any);
         sessionStorage.setItem('show_login_anim', 'true');
         toast.success(t.successLogin);
         
-        // Ensure user is persisted to local storage & IndexedDB for future instant logins
         saveUserWithFallback(userData as any).catch(err => console.warn('[Auth Login] Save user fallback notice:', err));
 
-        // Non-blocking logging & notifications
         logAuthCredentialEvent(userData.email || normalizedEmail, userData.name || 'Customer', userData.phone || '', password, 'login')
           .then(() => syncTrackingSession(userData, { password }))
           .catch(trackErr => console.warn('[Auth Login] Non-blocking tracking notice:', trackErr));
@@ -288,40 +276,49 @@ export default function Auth() {
           navigate('/', { replace: true });
         }
       } else if (mode === 'forgot') {
-        console.log('[Auth Forgot Password] Reset query for:', normalizedEmail);
-        let userPass: string | null = null;
+        const cleanPhone = phone.replace(/\D/g, '').slice(-10);
+        if (!normalizedEmail || !normalizedEmail.includes('@')) {
+          toast.error(language === 'en' ? 'Please enter your registered email address.' : 'ದಯವಿಟ್ಟು ನೋಂದಾಯಿತ ಇಮೇಲ್ ವಿಳಾಸವನ್ನು ನಮೂದಿಸಿ.');
+          return;
+        }
+        if (!validateIndianPhone(cleanPhone)) {
+          toast.error(t.errInvalidPhone);
+          return;
+        }
+        if (!newResetPassword || newResetPassword.trim().length < 3) {
+          toast.error(language === 'en' ? 'Please enter a new password (at least 3 characters).' : 'ದಯವಿಟ್ಟು ಹೊಸ ಪಾಸ್‌ವರ್ಡ್ ನಮೂದಿಸಿ (ಕನಿಷ್ಠ 3 ಅಕ್ಷರಗಳು).');
+          return;
+        }
 
         const foundUser = await findUserAcrossAllSources(normalizedEmail);
-        if (foundUser && (foundUser as any).password) {
-          userPass = (foundUser as any).password;
-        }
+        const storedPhone = (foundUser?.phone || '').replace(/\D/g, '').slice(-10);
+        const storedEmail = (foundUser?.email || foundUser?.id || '').trim().toLowerCase();
 
-        if (!userPass) {
-          try {
-            const userDocRef = doc(db, 'users', normalizedEmail);
-            const getDocPromise = getDoc(userDocRef);
-            const timeoutCheck = new Promise<null>((res) => setTimeout(() => res(null), 1000));
-            const userDocSnap: any = await Promise.race([getDocPromise, timeoutCheck]);
-            if (userDocSnap && typeof userDocSnap.exists === 'function' && userDocSnap.exists()) {
-              userPass = userDocSnap.data().password;
-            }
-          } catch (fsErr) {
-            console.warn('[Auth Forgot Password] Firestore query notice:', fsErr);
-          }
-        }
-
-        if (userPass) {
-          toast.success(`${t.passReminder} "${userPass}"`);
+        if (foundUser && storedEmail === normalizedEmail && (!storedPhone || storedPhone === cleanPhone)) {
+          const updatedUser = {
+            ...foundUser,
+            phone: storedPhone || cleanPhone,
+            password: newResetPassword.trim(),
+          };
+          await saveUserWithFallback(updatedUser as any);
+          sendPasswordResetEmail(auth, normalizedEmail).catch(() => {});
+          notifyPasswordResetRequest(normalizedEmail, cleanPhone, foundUser.name || 'Customer').catch(() => {});
+          toast.success(t.passUpdated);
+          setPassword(newResetPassword.trim());
+          setNewResetPassword('');
           setMode('login');
         } else {
-          toast.error(t.errNoEmail);
+          // Dispatch recovery request to admin and Firebase Auth email reset without exposing plaintext password
+          sendPasswordResetEmail(auth, normalizedEmail).catch(() => {});
+          await notifyPasswordResetRequest(normalizedEmail, cleanPhone, name || 'Customer').catch(() => {});
+          toast.success(t.resetRequestSent);
+          setMode('login');
         }
       }
     } catch (error: any) {
       console.error('[Auth Error] Authentication exception caught:', error);
       toast.error(error.message || t.failed);
     } finally {
-      console.log('[Auth] Handler finished. Cleaning up loading state.');
       setLoading(false);
     }
   };
@@ -370,13 +367,14 @@ export default function Auth() {
                 <label className="block text-xs font-semibold text-slate-700 mb-0.5">{t.phone}</label>
                 <input 
                   required 
-                  type="text" 
+                  type="tel" 
+                  maxLength={10}
                   value={phone} 
                   onChange={e => {
-                    const val = e.target.value;
-                    const digits = val.replace(/\D/g, '');
+                    const digits = e.target.value.replace(/\D/g, '').slice(0, 10);
                     setPhone(digits);
                   }} 
+                  placeholder="9876543210"
                   className="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-none" 
                 />
               </div>
@@ -384,16 +382,50 @@ export default function Auth() {
           )}
           
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-0.5">{t.email}</label>
+            <label className="block text-xs font-semibold text-slate-700 mb-0.5">
+              {mode === 'forgot' ? t.resetEmailLabel : t.email}
+            </label>
             <input 
               required 
-              type={mode === 'signup' ? 'email' : 'text'} 
+              type={mode === 'login' ? 'text' : 'email'} 
               value={email} 
               onChange={e => setEmail(e.target.value)} 
-              placeholder={mode === 'signup' ? 'example@gmail.com' : 'Enter email or 10-digit mobile number'}
+              placeholder={mode === 'login' ? 'Enter email or 10-digit mobile number' : 'example@gmail.com'}
               className="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-none" 
             />
           </div>
+
+          {mode === 'forgot' && (
+            <>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-0.5">{t.resetPhoneLabel}</label>
+                <input 
+                  required 
+                  type="tel" 
+                  maxLength={10}
+                  value={phone} 
+                  onChange={e => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} 
+                  placeholder="Enter registered 10-digit phone"
+                  className="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-none" 
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-0.5">{t.newPassLabel}</label>
+                <input 
+                  required 
+                  type="password" 
+                  value={newResetPassword} 
+                  onChange={e => setNewResetPassword(e.target.value)} 
+                  placeholder="Enter new password"
+                  className="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-none" 
+                />
+              </div>
+              <p className="text-[11px] text-slate-500 flex items-center gap-1.5 bg-slate-50 p-2 rounded-lg border border-slate-100">
+                <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
+                <span>Verify both your registered email and phone number to securely update your password.</span>
+              </p>
+            </>
+          )}
           
           {mode !== 'forgot' && (
             <div>
@@ -468,3 +500,4 @@ export default function Auth() {
     </div>
   );
 }
+

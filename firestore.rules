@@ -2,38 +2,59 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helper functions
-    function isBlockedUser(userId) {
-      return exists(/databases/$(database)/documents/blocked_users/$(userId)) ||
-             (exists(/databases/$(database)/documents/users/$(userId)) && 
-              get(/databases/$(database)/documents/users/$(userId)).data.is_blocked == true);
+    function isValidDocId(docId) {
+      return docId is string && docId.size() > 0 && docId.size() <= 128;
     }
 
-    // Orders collection: Blocked users cannot place orders
+    function isNonEmptyMap() {
+      return request.resource.data is map && request.resource.data.keys().size() > 0;
+    }
+
+    function isBlockedUser(userId) {
+      return userId is string &&
+             userId.size() > 0 &&
+             (exists(/databases/$(database)/documents/blocked_users/$(userId)) ||
+              (exists(/databases/$(database)/documents/users/$(userId)) && 
+               get(/databases/$(database)/documents/users/$(userId)).data.is_blocked == true));
+    }
+
+    // Orders collection: Validate order structure and block restricted users
     match /orders/{orderId} {
       allow read: if true;
-      allow create: if true;
-      allow update, delete: if true;
+      allow create, update: if isValidDocId(orderId) &&
+                               isNonEmptyMap() &&
+                               (!('user_id' in request.resource.data) ||
+                                request.resource.data.user_id == null ||
+                                !isBlockedUser(request.resource.data.user_id));
+      allow delete: if isValidDocId(orderId);
     }
 
     // Blocked users directory & logs
     match /blocked_users/{identifier} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create, update: if isValidDocId(identifier) && isNonEmptyMap();
+      allow delete: if isValidDocId(identifier);
     }
 
     // Unblock requests submitted by blocked customers
     match /unblock_requests/{requestId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create, update: if isValidDocId(requestId) && isNonEmptyMap();
+      allow delete: if isValidDocId(requestId);
     }
 
     // Users directory and profile documents
     match /users/{userId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create, update: if isValidDocId(userId) && isNonEmptyMap();
+      allow delete: if isValidDocId(userId);
     }
 
-    // General collections (app config, admin logs, products)
-    match /{document=**} {
-      allow read, write: if true;
+    // General collections (notifications, admin_sessions, our_work_photos, function_logs)
+    match /{collectionName}/{docId} {
+      allow read: if true;
+      allow create, update: if isValidDocId(docId) && isNonEmptyMap();
+      allow delete: if isValidDocId(docId);
     }
   }
 }
