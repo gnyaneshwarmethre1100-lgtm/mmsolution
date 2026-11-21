@@ -54,14 +54,29 @@ export default function AdminDashboard() {
   const [analyticsUnlocked, setAnalyticsUnlocked] = useState(false);
   const [unlockPassword, setUnlockPassword] = useState('');
 
+  // Local status overrides for statement-generated orders (avoids partial Firestore docs)
+  const [statementStatusOverrides, setStatementStatusOverrides] = useState<Record<string, Order['status']>>(() => {
+    try {
+      const saved = localStorage.getItem('mm_stmt_order_statuses');
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+
   // Generated orders from statement credited transactions
   const statementOrders = React.useMemo(() => convertStatementBillsToOrders(), []);
   const allAdminOrders = React.useMemo(() => {
     const map = new Map<string, Order>();
-    statementOrders.forEach(so => map.set(so.id, so));
     orders.forEach(lo => map.set(lo.id, lo));
+    statementOrders.forEach(so => {
+      if (!map.has(so.id)) {
+        const overriddenStatus = statementStatusOverrides[so.id];
+        map.set(so.id, overriddenStatus ? { ...so, status: overriddenStatus } : so);
+      }
+    });
     return Array.from(map.values());
-  }, [orders, statementOrders]);
+  }, [orders, statementOrders, statementStatusOverrides]);
 
   // Gallery / Our Work photos state
   const [galleryPhotos, setGalleryPhotos] = useState<OurWorkPhoto[]>([]);
@@ -552,6 +567,20 @@ export default function AdminDashboard() {
 
   const updateStatus = async (orderId: string, newStatus: string) => {
     try {
+      if (orderId.startsWith('stmt_bill_')) {
+        setStatementStatusOverrides(prev => {
+          const next = { ...prev, [orderId]: newStatus as Order['status'] };
+          try {
+            localStorage.setItem('mm_stmt_order_statuses', JSON.stringify(next));
+          } catch {
+            // ignore quota error
+          }
+          return next;
+        });
+        toast.success(language === 'en' ? 'Statement order status updated' : 'ಸ್ಥಿತಿಯನ್ನು ನವೀಕರಿಸಲಾಗಿದೆ');
+        return;
+      }
+
       const targetOrder = orders.find(o => o.id === orderId || o.order_id === orderId);
       if (targetOrder) {
         saveLocalOrder({ ...targetOrder, status: newStatus });

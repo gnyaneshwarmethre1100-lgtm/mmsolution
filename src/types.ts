@@ -154,5 +154,6 @@ export interface StatementBill {
   paymentMethod: string;
   paymentStatus: string;
   itemDescription: string;
+  statementPeriod?: string;
 }
 

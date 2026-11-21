@@ -1,8 +1,9 @@
 import { jsPDF } from 'jspdf';
 import { StatementBill } from '../types';
+import { BOTTLES_PER_BOX } from './statementPricing';
 
-// Convert number to Indian currency words
-function numberToWordsINR(amount: number): string {
+// Convert number to Indian currency words (Rupees & Paise)
+export function numberToWordsINR(amount: number): string {
   const ones = [
     '', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine',
     'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen',
@@ -12,8 +13,9 @@ function numberToWordsINR(amount: number): string {
     '', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'
   ];
 
-  const num = Math.floor(amount);
-  const paise = Math.round((amount - num) * 100);
+  const rounded = Math.round(amount * 100);
+  const num = Math.floor(rounded / 100);
+  const paise = rounded % 100;
 
   const convertTwoDigits = (n: number): string => {
     if (n === 0) return '';
@@ -60,11 +62,11 @@ function numberToWordsINR(amount: number): string {
 }
 
 /**
- * Generates an official Tax Invoice / Bill PDF for a statement credited transaction.
- * STRICT PRIVACY REQUIREMENT: Absolutely NO phone numbers, NO email/gmail addresses.
+ * Renders one Tax Invoice / Cash Bill page onto the provided jsPDF instance.
+ * STRICT PRIVACY REQUIREMENT: Absolutely NO phone numbers, NO email/gmail addresses,
+ * NO UPI IDs, and NO personal account details.
  */
-export function generateStatementBillPDF(bill: StatementBill): void {
-  const doc = new jsPDF('p', 'mm', 'a4');
+function renderStatementBillPage(doc: jsPDF, bill: StatementBill): void {
   const startX = 14;
   let currentY = 14;
 
@@ -101,7 +103,7 @@ export function generateStatementBillPDF(bill: StatementBill): void {
 
   currentY += 26;
 
-  // 2. SUPPLIER / MANUFACTURER SECTION
+  // 2. SUPPLIER / MANUFACTURER SECTION (Zero personal phone/email)
   currentY += 6;
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(226, 232, 240);
@@ -131,11 +133,12 @@ export function generateStatementBillPDF(bill: StatementBill): void {
   // 3. INVOICE META & CUSTOMER DETAILS (Two Side-by-Side Cards)
   currentY += 6;
   const colWidth = 89;
+  const cardHeight = 36;
 
-  // Left Card: Customer Details
+  // Left Card: Customer Details (Customer Name ONLY - zero phone/email)
   doc.setFillColor(255, 255, 255);
   doc.setDrawColor(203, 213, 225);
-  doc.roundedRect(startX, currentY, colWidth, 34, 2, 2, 'FD');
+  doc.roundedRect(startX, currentY, colWidth, cardHeight, 2, 2, 'FD');
 
   doc.setFillColor(241, 245, 249);
   doc.rect(startX, currentY, colWidth, 7, 'F');
@@ -145,21 +148,23 @@ export function generateStatementBillPDF(bill: StatementBill): void {
   doc.text('BILLED TO (CUSTOMER):', startX + 4, currentY + 5);
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
+  doc.setFontSize(10);
   doc.setTextColor(15, 23, 42);
-  doc.text(bill.customerName.toUpperCase(), startX + 4, currentY + 14);
+  const nameLines = doc.splitTextToSize(bill.customerName.toUpperCase(), colWidth - 8);
+  doc.text(nameLines.slice(0, 2), startX + 4, currentY + 13.5);
 
+  const metaStartY = nameLines.length > 1 ? currentY + 23.5 : currentY + 20.5;
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
+  doc.setFontSize(7.8);
   doc.setTextColor(71, 85, 105);
-  doc.text('Category: Commercial Supply / Bulk Water Distribution', startX + 4, currentY + 20);
-  doc.text('Status: Verified Customer Account', startX + 4, currentY + 25);
-  doc.text('Delivery: Handover & Supply Completed', startX + 4, currentY + 30);
+  doc.text('Category: Commercial Packaged Water Supply', startX + 4, metaStartY);
+  doc.text('Status: Verified Credited Settlement', startX + 4, metaStartY + 5);
+  doc.text('Delivery: Handover & Supply Completed', startX + 4, metaStartY + 10);
 
   // Right Card: Invoice Details
   const rightX = startX + colWidth + 4;
   doc.setFillColor(255, 255, 255);
-  doc.roundedRect(rightX, currentY, colWidth, 34, 2, 2, 'FD');
+  doc.roundedRect(rightX, currentY, colWidth, cardHeight, 2, 2, 'FD');
 
   doc.setFillColor(241, 245, 249);
   doc.rect(rightX, currentY, colWidth, 7, 'F');
@@ -171,33 +176,33 @@ export function generateStatementBillPDF(bill: StatementBill): void {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(71, 85, 105);
-  doc.text('Invoice No:', rightX + 4, currentY + 13);
+  doc.text('Invoice No:', rightX + 4, currentY + 14);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(15, 23, 42);
-  doc.text(bill.invoiceNumber, rightX + 35, currentY + 13);
+  doc.text(bill.invoiceNumber, rightX + 34, currentY + 14);
 
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(71, 85, 105);
-  doc.text('Invoice Date:', rightX + 4, currentY + 18);
+  doc.text('Invoice Date:', rightX + 4, currentY + 19.5);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(15, 23, 42);
-  doc.text(bill.date, rightX + 35, currentY + 18);
+  doc.text(bill.date, rightX + 34, currentY + 19.5);
 
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(71, 85, 105);
-  doc.text('Payment Mode:', rightX + 4, currentY + 23);
+  doc.text('Payment Mode:', rightX + 4, currentY + 25);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(15, 23, 42);
-  doc.text(bill.paymentMethod, rightX + 35, currentY + 23);
+  doc.text(bill.paymentMethod, rightX + 34, currentY + 25);
 
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(71, 85, 105);
-  doc.text('Payment Status:', rightX + 4, currentY + 28);
+  doc.text('Payment Status:', rightX + 4, currentY + 30.5);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(16, 185, 129); // Green Paid
-  doc.text('PAID (CREDITED)', rightX + 35, currentY + 28);
+  doc.text('PAID (CREDITED)', rightX + 34, currentY + 30.5);
 
-  currentY += 34;
+  currentY += cardHeight;
 
   // 4. ITEMS TABLE
   currentY += 8;
@@ -214,14 +219,14 @@ export function generateStatementBillPDF(bill: StatementBill): void {
   doc.text('#', tableX + 3, currentY + 6);
   doc.text('Description of Goods / Packaging', tableX + 12, currentY + 6);
   doc.text('HSN', tableX + 90, currentY + 6);
-  doc.text('Qty (Boxes)', tableX + 110, currentY + 6, { align: 'center' });
-  doc.text('Rate / Box', tableX + 145, currentY + 6, { align: 'right' });
+  doc.text('Qty (Boxes)', tableX + 112, currentY + 6, { align: 'center' });
+  doc.text('Rate / Box', tableX + 146, currentY + 6, { align: 'right' });
   doc.text('Amount (INR)', tableX + 178, currentY + 6, { align: 'right' });
 
   currentY += 9;
 
   // Table Row 1
-  const rowHeight = 22;
+  const rowHeight = 25;
   doc.setFillColor(255, 255, 255);
   doc.setDrawColor(226, 232, 240);
   doc.rect(tableX, currentY, tableWidth, rowHeight, 'FD');
@@ -232,15 +237,24 @@ export function generateStatementBillPDF(bill: StatementBill): void {
   doc.text('1', tableX + 3, currentY + 7);
 
   const mainItemText = bill.amount >= 50
-    ? 'Packaged Drinking Water Bottles (Standard Corrugated Boxes)'
+    ? 'Packaged Drinking Water Bottles (Sealed Corrugated Boxes)'
     : 'Packaged Drinking Water (Sample / Promotional Supply Pack)';
   doc.text(mainItemText, tableX + 12, currentY + 7);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(100, 116, 139);
-  doc.text('Sealed tamper-evident packaged drinking water conforming to IS 14543', tableX + 12, currentY + 12);
-  doc.text(`Official statement settlement matching credited transaction`, tableX + 12, currentY + 17);
+  const totalBottles = bill.boxes * BOTTLES_PER_BOX;
+  doc.text(
+    `Packaging: ${bill.boxes} Box${bill.boxes > 1 ? 'es' : ''} (${totalBottles} Bottles x 500ml) | BIS IS 14543 Certified`,
+    tableX + 12,
+    currentY + 13
+  );
+  doc.text(
+    'Box Tariff Slab: 1 Box = Rs. 99.99, 2 Boxes = Rs. 199.99, 3 Boxes = Rs. 299.99, 10 Boxes = Rs. 999.99',
+    tableX + 12,
+    currentY + 19
+  );
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
@@ -248,11 +262,11 @@ export function generateStatementBillPDF(bill: StatementBill): void {
   doc.text('22019090', tableX + 90, currentY + 7);
 
   doc.setFont('helvetica', 'bold');
-  doc.text(`${bill.boxes} Box${bill.boxes > 1 ? 'es' : ''}`, tableX + 110, currentY + 7, { align: 'center' });
+  doc.text(`${bill.boxes} Box${bill.boxes > 1 ? 'es' : ''}`, tableX + 112, currentY + 7, { align: 'center' });
 
   const unitRate = (bill.amount / bill.boxes).toFixed(2);
   doc.setFont('helvetica', 'normal');
-  doc.text(`Rs. ${unitRate}`, tableX + 145, currentY + 7, { align: 'right' });
+  doc.text(`Rs. ${unitRate}`, tableX + 146, currentY + 7, { align: 'right' });
 
   doc.setFont('helvetica', 'bold');
   doc.text(`Rs. ${bill.amount.toFixed(2)}`, tableX + 178, currentY + 7, { align: 'right' });
@@ -260,14 +274,14 @@ export function generateStatementBillPDF(bill: StatementBill): void {
   currentY += rowHeight;
 
   // 5. TOTALS & SUMMARY SECTION
-  currentY += 4;
+  currentY += 5;
   const summaryWidth = 75;
   const summaryX = tableX + tableWidth - summaryWidth;
 
   // Left Note block
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(226, 232, 240);
-  doc.roundedRect(tableX, currentY, 102, 32, 2, 2, 'FD');
+  doc.roundedRect(tableX, currentY, 102, 34, 2, 2, 'FD');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
@@ -284,13 +298,13 @@ export function generateStatementBillPDF(bill: StatementBill): void {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(100, 116, 139);
-  doc.text('Payment Settlement: 100% Credited via UPI Transfer', tableX + 4, currentY + 22);
-  doc.text('Bank / Statement Reference: Verified & Reconciled', tableX + 4, currentY + 27);
+  doc.text('Payment Settlement: 100% Credited via UPI Transfer', tableX + 4, currentY + 24);
+  doc.text('Statement Reference: Exact Credited Amount Reconciled', tableX + 4, currentY + 29);
 
   // Right Summary block
   doc.setFillColor(255, 255, 255);
   doc.setDrawColor(226, 232, 240);
-  doc.roundedRect(summaryX, currentY, summaryWidth, 32, 2, 2, 'FD');
+  doc.roundedRect(summaryX, currentY, summaryWidth, 34, 2, 2, 'FD');
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
@@ -303,16 +317,16 @@ export function generateStatementBillPDF(bill: StatementBill): void {
 
   // Total Bar
   doc.setFillColor(15, 23, 42);
-  doc.rect(summaryX, currentY + 19, summaryWidth, 13, 'F');
+  doc.rect(summaryX, currentY + 20, summaryWidth, 14, 'F');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
   doc.setTextColor(255, 255, 255);
-  doc.text('TOTAL AMOUNT:', summaryX + 4, currentY + 27);
+  doc.text('TOTAL AMOUNT:', summaryX + 4, currentY + 28.5);
   doc.setFontSize(11);
   doc.setTextColor(245, 158, 11); // Amber
-  doc.text(`Rs. ${bill.amount.toFixed(2)}`, summaryX + summaryWidth - 4, currentY + 27, { align: 'right' });
+  doc.text(`Rs. ${bill.amount.toFixed(2)}`, summaryX + summaryWidth - 4, currentY + 28.5, { align: 'right' });
 
-  currentY += 36;
+  currentY += 38;
 
   // 6. DECLARATION & TERMS
   currentY += 6;
@@ -328,9 +342,9 @@ export function generateStatementBillPDF(bill: StatementBill): void {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(71, 85, 105);
-  doc.text('1. Certified that the particulars given above are true and complete as per statement credit transaction.', startX + 5, currentY + 11);
-  doc.text('2. Packaged drinking water supplied is tested and sealed adhering to BIS / FSSAI quality parameters.', startX + 5, currentY + 16);
-  doc.text('3. This is an electronically generated Tax Invoice / Cash Memo. No physical signature is required.', startX + 5, currentY + 21);
+  doc.text('1. Certified that the particulars given above are true and match the exact credited transaction.', startX + 5, currentY + 11.5);
+  doc.text('2. Packaged drinking water supplied is tested and sealed adhering to BIS / FSSAI quality parameters.', startX + 5, currentY + 16.5);
+  doc.text('3. This is an electronically generated Tax Invoice / Cash Memo. No physical signature is required.', startX + 5, currentY + 21.5);
 
   // Signatory box on bottom right
   doc.setFont('helvetica', 'bold');
@@ -344,13 +358,40 @@ export function generateStatementBillPDF(bill: StatementBill): void {
   doc.setTextColor(100, 116, 139);
   doc.text('Authorized Signatory', 190, currentY + 23, { align: 'right' });
 
-  // 7. FOOTER NOTE
+  // 7. FOOTER NOTE (Zero phone numbers / Zero emails)
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7);
   doc.setTextColor(148, 163, 184);
   doc.text('MM SOLUTIONS  •  Veerabhadreshwar Beverages  •  Packaged Drinking Water Supply Unit', 105, 287, { align: 'center' });
+}
 
-  // Save the PDF
+/**
+ * Downloads a single official Tax Invoice / Bill PDF for a credited transaction.
+ */
+export function generateStatementBillPDF(bill: StatementBill): void {
+  const doc = new jsPDF('p', 'mm', 'a4');
+  renderStatementBillPage(doc, bill);
   const sanitizedName = bill.customerName.replace(/[^a-zA-Z0-9]/g, '_').substring(0, 25);
   doc.save(`${bill.invoiceNumber}_${sanitizedName}.pdf`);
+}
+
+/**
+ * Downloads multiple credited transaction bills combined into one multi-page A4 PDF
+ * (1 crisp invoice per page), avoiding browser multi-download throttling.
+ */
+export function generateCombinedStatementBillsPDF(
+  bills: StatementBill[],
+  fileNamePrefix = 'MM_Solutions_Statement_Bills'
+): void {
+  if (!bills || bills.length === 0) return;
+  const doc = new jsPDF('p', 'mm', 'a4');
+  bills.forEach((bill, index) => {
+    if (index > 0) {
+      doc.addPage('a4', 'p');
+    }
+    renderStatementBillPage(doc, bill);
+  });
+  const firstDate = bills[0]?.date?.replace(/-/g, '') || '';
+  const lastDate = bills[bills.length - 1]?.date?.replace(/-/g, '') || '';
+  doc.save(`${fileNamePrefix}_${bills.length}_Bills_${firstDate}_${lastDate}.pdf`);
 }
