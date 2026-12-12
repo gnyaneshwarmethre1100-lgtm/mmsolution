@@ -1,15 +1,13 @@
+import {useCart} from "../store/cart";
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { useStore } from '../store/useStore';
-import { db, handleFirestoreError, OperationType, safeFirestoreWrite, isQuotaExceeded } from '../lib/firebase';
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import toast from 'react-hot-toast';
 import { MapPin, Navigation, Search, Loader2, Compass, AlertTriangle, CheckCircle2, AlertCircle, WifiOff, Cloud, RefreshCw } from 'lucide-react';
 import { generateQuotePDF } from '../lib/pdfGenerator';
-import { notifyNewOrder, notifyNewOrderTelegram, ADMIN_NOTIFICATION_EMAILS } from '../lib/notifications';
-import { saveOrderWithFallback, syncOfflineOrders, isDuplicateOrderSubmission } from '../lib/orderStorage';
-import { saveUserWithFallback, getRealUserEmail, findLocalUserByEmail, isUserBlocked } from '../lib/userStorage';
+import { saveOrderWithFallback, isDuplicateOrderSubmission } from '../lib/orderStorage';
+import { saveUserWithFallback, getRealUserEmail, isUserBlocked } from '../lib/userStorage';
 import { isGuestUser, guardOrderAction } from '../lib/authGuard';
 import { getPublicAppUrl } from '../lib/appUrl';
 import { safeLocalStorageGet, safeLocalStorageSet } from '../lib/safeStorage';
@@ -26,8 +24,9 @@ import {
 export default function Checkout() {
   const { state } = useLocation();
   const navigate = useNavigate();
-  const { user, language, login } = useStore();
+  const { user, language } = useStore();
   const isSubmittingRef = useRef(false);
+  const submissionId = useRef(state?.orderData?.submissionId || 'MM-' + crypto.randomUUID())
   
   // Auto-fetch user details from sign-up / profile state
   const signUpName = (user?.name && user.name !== 'Customer' && user.name !== 'Guest') ? user.name : '';
@@ -185,7 +184,7 @@ export default function Checkout() {
 
   const rawOrderData = state?.orderData || (() => {
     try {
-      const cached = safeLocalStorageGet('mm_pending_checkout_order');
+      const cached = safeLocalStorageGet('mm_pending_checkout_order:'+user.id);
       if (cached) return JSON.parse(cached);
     } catch (_) {}
     return defaultOrderData;
@@ -193,8 +192,8 @@ export default function Checkout() {
 
   const safeBottleSize = sanitizeBottleSize(rawOrderData.size);
   const orderBoxes = Math.max(1, Number(rawOrderData.boxes) || bottlesToBoxes(rawOrderData.quantity || 12));
-  const safeQuantity = Math.max(12, Number(rawOrderData.quantity) || boxesToBottles(orderBoxes));
-  const totalBillAmount = Number(rawOrderData.totalAmount) || calculateStatementBillAmount(orderBoxes);
+  const safeQuantity = boxesToBottles(orderBoxes);
+  const totalBillAmount = calculateStatementBillAmount(orderBoxes);
 
   const orderData = {
     ...rawOrderData,
@@ -673,32 +672,15 @@ export default function Checkout() {
     setLoading(true);
 
     try {
-      const orderId = `MM-${Math.floor(100000 + Math.random() * 900000)}`;
+      const orderId = orderData.submissionId || submissionId.current
       
       let activeUserId = user?.id;
       const realSignUpGmail = getRealUserEmail(user) || getRealUserEmail(phone) || (email && !email.endsWith('@mmsolution.in') ? email : '');
       let loginEmail = realSignUpGmail;
       let loginPhone = user?.phone || phone || '';
 
-      if (!activeUserId) {
-        const guestId = `guest_${Math.floor(100000 + Math.random() * 900000)}`;
-        const guestUser = {
-          id: guestId,
-          role: 'customer' as const,
-          name: name.trim(),
-          phone: phone.trim(),
-          restaurant_name: restaurantName.trim(),
-          address_line: address.trim(),
-          pincode: pincode.trim(),
-          created_at: new Date().toISOString()
-        };
-        login(guestUser);
-        activeUserId = guestId;
-        loginEmail = realSignUpGmail || 'Guest / Not Registered';
-        loginPhone = phone.trim() || 'Guest / Not Registered';
-      }
-
-      const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+      if (!activeUserId || !user?.email) throw new Error("Please sign in again");
+      const isOnline = navigator.onLine;
 
       const newOrder = {
         id: orderId,
@@ -725,7 +707,7 @@ export default function Checkout() {
         customer_details: {
           name: name.trim(),
           phone: phone.trim(),
-          email: email.trim(),
+          email: user.email,
           restaurant_name: restaurantName.trim(),
           address: address.trim(),
           pincode: pincode.trim(),
@@ -735,30 +717,17 @@ export default function Checkout() {
         created_at: new Date().toISOString()
       };
 
-      // Save order locally and attempt idempotent Firestore save
-      await saveOrderWithFallback(newOrder);
+      // Only confirm checkout after the callable commits the order.
+      await saveOrderWithFallback({...newOrder, status: "Pending"});
+      if (orderData.cartSize) useCart.getState().remove(orderData.cartSize);
 
       // Clear draft states
-      safeLocalStorageSet('mm_order_studio_draft', '');
-      safeLocalStorageSet('mm_pending_checkout_order', '');
+      safeLocalStorageSet('mm_order_studio_draft:'+user.id, '');
+      safeLocalStorageSet('mm_pending_checkout_order:'+user.id, '');
 
-      // If offline, register an auto-sync callback when network is re-established
-      if (!isOnline && typeof window !== 'undefined') {
-        const handleAutoSync = () => {
-          syncOfflineOrders().then(() => {
-            toast.success(
-              language === 'en'
-                ? 'Connection restored: Offline order synchronized to cloud!'
-                : 'ಸಂಪರ್ಕ ಮರಳಿ ಬಂದಿದೆ: ಆಫ್‌ಲೈನ್ ಆರ್ಡರ್ ಕ್ಲೌಡ್‌ಗೆ ಸಿಂಕ್ ಆಗಿದೆ!'
-            );
-          }).catch(err => console.warn('Offline sync attempt:', err));
-          window.removeEventListener('online', handleAutoSync);
-        };
-        window.addEventListener('online', handleAutoSync);
-      }
 
       // Save customer profile into user storage for Admin Control Room & Users Directory
-      const primaryEmail = email.trim() || (loginEmail !== 'Guest / Not Registered' ? loginEmail : undefined);
+      const primaryEmail = user.email;
       const customerProfile = {
         id: (primaryEmail && primaryEmail.includes('@')) ? primaryEmail.trim().toLowerCase() : (phone.trim() || activeUserId || `user_${Date.now()}`),
         name: name.trim(),
@@ -776,35 +745,6 @@ export default function Checkout() {
         window.dispatchEvent(new Event('mm_orders_updated'));
         window.dispatchEvent(new Event('mm_users_updated'));
       }
-
-      // Non-blocking real-time notification for admin
-      if (!isQuotaExceeded()) {
-        safeFirestoreWrite(async () => {
-          await addDoc(collection(db, 'notifications'), {
-            order_id: orderId,
-            customer_name: name.trim(),
-            restaurant_name: restaurantName.trim(),
-            phone: phone.trim(),
-            email: email.trim() || '',
-            amount: totalBillAmount,
-            boxes: orderBoxes,
-            admin_number: '9632644181',
-            admin_email: ADMIN_NOTIFICATION_EMAILS.join(', '),
-            status: 'unread',
-            created_at: serverTimestamp()
-          });
-        }).catch(err => console.warn("Firestore notification notice:", err));
-      }
-
-      // Non-blocking Direct SMTP Gmail & Customer notifications from client API proxy
-      notifyNewOrder(orderId, newOrder).catch(emailTriggerErr => {
-        console.warn("Non-blocking email notice:", emailTriggerErr);
-      });
-
-      // Non-blocking centralized Telegram Push notification via server API proxy
-      notifyNewOrderTelegram(orderId, newOrder).catch(tgErr => {
-        console.warn("Non-blocking Telegram notice:", tgErr);
-      });
 
       setPlacedOrderId(orderId);
       setShowSuccessAnim(true);
@@ -895,12 +835,10 @@ export default function Checkout() {
             
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
               <div>
-                <label className="block text-xs sm:text-sm font-medium text-slate-700 mb-1">{t.gmailLabel}</label>
+                <label className="block text-xs sm:text-sm font-medium text-slate-700 mb-1">Verified email</label>
                 <input 
                   type="email" 
-                  value={email} 
-                  onChange={e => setEmail(e.target.value)} 
-                  placeholder={language === 'en' ? 'Your email (optional)' : 'ನಿಮ್ಮ ಇಮೇಲ್ (ಐಚ್ಛಿಕ)'}
+                  value={user.email} readOnly
                   className="w-full px-3 sm:px-4 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-600 focus:outline-none text-slate-800 font-medium text-xs sm:text-sm" 
                 />
               </div>

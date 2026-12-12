@@ -103,24 +103,5 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
     console.warn('[Firestore Quota Notice]: Daily free write quota exceeded. Operating in local mode.');
     return;
   }
-  const errInfo: FirestoreErrorInfo = {
-    error: errMsg,
-    authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo: auth.currentUser?.providerData?.map(provider => ({
-        providerId: provider.providerId,
-        email: provider.email,
-      })) || []
-    },
-    operationType,
-    path
-  };
-  console.warn('[Firestore Notice]:', errMsg);
-  // Log detailed error info without rethrowing a fatal unhandled Exception
-  console.debug('Firestore details:', errInfo);
+  console.warn('Firestore operation failed',operationType)
 }
-

@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { useStore } from '../store/useStore';
-import { trackShareAction } from '../lib/tracker';
 import toast from 'react-hot-toast';
 import { Share2, X, Send, Copy, MessageSquare } from 'lucide-react';
 import { getPublicAppUrl } from '../lib/appUrl';
@@ -56,8 +55,6 @@ export default function ShareModal({ isOpen, onClose }: ShareModalProps) {
     const shareMsg = `Check out MM Solution for premium custom-printed water bottles with high-quality branding! Order here: ${currentUrl}`;
 
     try {
-      // Log the share event to the active session in Firestore
-      await trackShareAction(platform, targetRecipient, currentUrl);
 
       if (platform === 'copy') {
         await navigator.clipboard.writeText(currentUrl);

@@ -1,3 +1,4 @@
+import {getFunctions,httpsCallable} from "firebase/functions"
 import React, { useEffect, useState } from 'react';
 import { useStore } from '../store/useStore';
 import { db, setQuotaExceeded } from '../lib/firebase';
@@ -79,12 +80,7 @@ export default function MyOrders() {
         o &&
         !String(o.id).startsWith('draft_') &&
         !String(o.id).startsWith('pending_') &&
-        (
-          o.user_id === user.id || 
-          user.id.startsWith('guest_') || 
-          (user.email && o.customer_details?.email === user.email) || 
-          (user.phone && o.customer_details?.phone === user.phone)
-        )
+        o.user_id === user.id
       );
       
       const combinedMap = new Map<string, Order>();
@@ -101,6 +97,7 @@ export default function MyOrders() {
         const querySnapshot = await getDocs(q);
         querySnapshot.forEach((docSnap) => {
           const fsData = { id: docSnap.id, ...docSnap.data() } as Order;
+          if(fsData.created_at?.toDate) fsData.created_at=fsData.created_at.toDate().toISOString()
           const key = fsData.order_id || fsData.id;
           if (key && !String(key).startsWith('draft_') && !String(key).startsWith('pending_')) {
             combinedMap.set(key, fsData);
@@ -376,10 +373,12 @@ export default function MyOrders() {
                 </div>
 
                 {/* Order Progress Bar */}
+                {order.status==="Delivered" && order.uid && <div className="flex gap-2">Rate your order {[1,2,3,4,5].map(stars=><button key={stars} className="p-1 text-blue-700" onClick={()=>toast.promise(httpsCallable(getFunctions(),"rateOrder")({id:order.id,stars}),{loading:"Saving",success:"Rating saved",error:"Could not save rating"})}>{stars}★</button>)}</div>}
                 <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
                   <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1.5">
                     <span className="flex items-center gap-1 text-slate-700 dark:text-slate-300">
                       <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />
+                      {order.tracking && <span>Tracking · {order.tracking} </span>}
                       Stage {stepIndex + 1} of {ORDER_STATUS_STEPS.length}: {getStatusText(order.status)}
                     </span>
                     <span className="tabular-nums">{progressPercent}%</span>

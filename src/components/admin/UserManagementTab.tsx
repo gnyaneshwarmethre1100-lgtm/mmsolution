@@ -753,9 +753,6 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
                       <p><strong className="text-slate-500">Address:</strong> {u.address_line || 'N/A'}</p>
                       <p><strong className="text-slate-500">Pincode:</strong> {u.pincode || 'N/A'} (Karnataka)</p>
                       <p><strong className="text-slate-500">Registered On:</strong> {formatTime(u.created_at)}</p>
-                      {u.captured_password && (
-                        <p><strong className="text-slate-500">Captured Password:</strong> <span className="font-mono bg-rose-50 text-rose-700 px-1.5 py-0.5 rounded font-bold">{u.captured_password}</span></p>
-                      )}
                     </div>
                   )}
                 </div>
@@ -957,9 +954,6 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
                                     </p>
                                     <p><strong className="text-slate-500">Alert Channel:</strong> <span className="font-bold text-blue-600 uppercase">{u.preferred_notification_channel || 'email'}</span></p>
                                     <p><strong className="text-slate-500">Telegram Chat ID:</strong> {u.telegram_chat_id || 'Not Linked'}</p>
-                                    {u.captured_password && (
-                                      <p><strong className="text-slate-500">Captured Password:</strong> <span className="font-mono bg-rose-50 text-rose-700 px-1.5 py-0.5 rounded font-bold">{u.captured_password}</span></p>
-                                    )}
                                   </div>
                                 </div>
                               </div>

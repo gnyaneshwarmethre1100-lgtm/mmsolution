@@ -1,3 +1,4 @@
+import {useProducts} from "../lib/products";
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { motion } from 'motion/react';
@@ -159,6 +160,7 @@ export default function Order() {
   // Initial values from query parameter or passed location state
   const prefilled = location.state?.prefilledLabel;
   const passedOrder = location.state?.orderData;
+  const stock = useProducts()
   const fromMMSolution = location.state?.fromMMSolution === true;
   const rawSize = (searchParams.get('size') || passedOrder?.size || prefilled?.size || '500ml') as string;
   const sizeFromQuery: BottleSize = sanitizeBottleSize(rawSize);
@@ -278,7 +280,7 @@ export default function Order() {
       dailyConsumption,
       updatedAt: new Date().toISOString()
     };
-    safeLocalStorageSet('mm_order_studio_draft', JSON.stringify(draftPayload));
+    safeLocalStorageSet('mm_order_studio_draft:'+user.id, JSON.stringify(draftPayload));
     idbSaveItem('orders', { id: 'draft_active_order', ...draftPayload }).catch(() => {});
   }, [
     size, quantity, requiredDate, brandingType, selectedOtherBrand,
@@ -570,7 +572,10 @@ export default function Order() {
     const currentBoxes = Math.max(1, boxes || bottlesToBoxes(quantity));
     const totalBillAmount = calculateStatementBillAmount(currentBoxes);
 
+    if(stock[size]===false)return toast.error("This size is sold out")
     const orderData = {
+      submissionId: "MM-" + crypto.randomUUID(),
+      cartSize: passedOrder?.cartSize,
       size,
       quantity,
       boxes: currentBoxes,
@@ -601,7 +606,7 @@ export default function Order() {
     };
 
     // Save to durable client storage for safe offline transfer and recovery
-    safeLocalStorageSet('mm_pending_checkout_order', JSON.stringify(orderData));
+    safeLocalStorageSet('mm_pending_checkout_order:'+user.id, JSON.stringify(orderData));
     idbSaveItem('orders', { id: 'pending_checkout_order', ...orderData }).catch(() => {});
 
     if (!navigator.onLine) {
@@ -725,7 +730,7 @@ export default function Order() {
                           type="button"
                           whileHover={{ scale: 1.02 }}
                           whileTap={{ scale: 0.98 }}
-                          onClick={() => setSize(s)}
+                          disabled={stock[s]===false || (passedOrder?.cartSize && passedOrder.cartSize!==s)} onClick={() => setSize(s)}
                           className={`py-3 px-3 rounded-2xl border text-center transition-all flex flex-col items-center justify-center relative cursor-pointer ${
                             isSelected 
                               ? 'border-slate-900 bg-slate-900 text-white ring-2 ring-slate-900/10 shadow-sm' 

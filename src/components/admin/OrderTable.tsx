@@ -1,3 +1,6 @@
+import {db as trackingDb} from "../../lib/firebase"
+import {doc as trackingRef,updateDoc as saveTracking} from "firebase/firestore"
+import notifyTracking from "react-hot-toast"
 import React, { useState, useMemo, Fragment } from 'react';
 import { Order } from '../../types';
 import {
@@ -622,6 +625,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                     <option value="Shipped">{t.shipped}</option>
                     <option value="Delivered">{t.delivered}</option>
                   </select>
+                  {!isStatementOrder && <Tracking order={order}/>}
                 </div>
 
                 {/* Collapsible Mobile Spec Drawer */}
@@ -806,6 +810,7 @@ export const OrderTable: React.FC<OrderTableProps> = ({
                             <option value="Shipped">{t.shipped}</option>
                             <option value="Delivered">{t.delivered}</option>
                           </select>
+                  {!isStatementOrder && <Tracking order={order}/>}
                         </div>
                       </td>
                     </tr>
@@ -1015,3 +1020,15 @@ export const OrderTable: React.FC<OrderTableProps> = ({
     </>
   );
 };
+
+function Tracking({order}:{order:Order}) {
+  function edit(){
+    const tracking = window.prompt("Carrier and tracking number",order.tracking || "");
+    if(tracking===null) return;
+    if(tracking.length>150) return notifyTracking.error("Use 150 characters or fewer");
+    notifyTracking.promise(saveTracking(trackingRef(trackingDb,"orders",order.id),{tracking}),{
+      loading:"Saving",success:"Tracking saved",error:"Could not save tracking"
+    });
+  }
+  return <button onClick={edit}>Tracking</button>
+}

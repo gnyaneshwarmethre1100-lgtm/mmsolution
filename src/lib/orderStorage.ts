@@ -1,4 +1,5 @@
-import { db, safeFirestoreWrite, isQuotaExceeded } from './firebase';
+import {getFunctions,httpsCallable} from "firebase/functions"
+import { auth, db, safeFirestoreWrite, isQuotaExceeded } from './firebase';
 import { collection, setDoc, serverTimestamp, getDocs, doc, deleteDoc } from 'firebase/firestore';
 import { Order, sanitizeBottleSize } from '../types';
 import { idbSaveItem, idbGetAll, idbClearStore } from './idbStorage';
@@ -55,6 +56,7 @@ export function isDuplicateOrderSubmission(candidateOrder: any, windowMs = 60000
     const candSize = sanitizeBottleSize(candidateOrder?.items?.[0]?.bottle_size || candidateOrder?.size);
 
     for (const ord of existingOrders) {
+      if (ord?.user_id !== auth.currentUser?.email?.toLowerCase()) continue
       if (!ord || String(ord.id).startsWith('draft_') || String(ord.id).startsWith('pending_')) continue;
       const createdTime = new Date(ord.created_at || 0).getTime();
       if (!createdTime || isNaN(createdTime) || now - createdTime > windowMs) continue;
@@ -134,76 +136,18 @@ export async function hydrateOrdersFromIndexedDB(): Promise<Order[]> {
   );
 }
 
-export async function saveOrderWithFallback(orderData: any): Promise<{ success: boolean; id?: string }> {
-  const localId = orderData.order_id || orderData.id || `MM-${Math.floor(100000 + Math.random() * 900000)}`;
-  const isoNow = orderData.created_at || new Date().toISOString();
-  const fullOrder = {
-    ...orderData,
-    id: localId,
-    order_id: localId,
-    created_at: isoNow
-  };
-
-  // Always save locally to both localStorage and IndexedDB immediately
-  saveLocalOrder(fullOrder);
-
-  if (!isQuotaExceeded()) {
-    // Non-blocking idempotent background Firestore write using deterministic document ID
-    safeFirestoreWrite(async () => {
-      await setDoc(
-        doc(db, 'orders', localId),
-        {
-          ...fullOrder,
-          syncedToCloud: true,
-          updated_at: serverTimestamp()
-        },
-        { merge: true }
-      );
-      return localId;
-    }).catch(err => {
-      console.warn('[Order Storage] Background Firestore save notice:', err);
-    });
-  }
-
-  return { success: true, id: localId };
+export async function saveOrderWithFallback(order: Order) {
+  if (!navigator.onLine) throw new Error('Reconnect to confirm your order. Your draft is saved.')
+  await httpsCallable(getFunctions(),'submitOrder')(order)
+  saveLocalOrder({...order,syncedToCloud:true})
 }
 
-/**
- * Synchronizes any pending offline orders to Firestore when connection is restored.
- * Uses idempotent setDoc with localId to guarantee zero duplicate documents.
- */
-export async function syncOfflineOrders(): Promise<void> {
-  if (!navigator.onLine || isQuotaExceeded()) return;
-
-  try {
-    const orders = await hydrateOrdersFromIndexedDB();
-    for (const order of orders) {
-      const orderKey = order?.order_id || order?.id;
-      if (
-        order &&
-        orderKey &&
-        !String(orderKey).startsWith('draft_') &&
-        !String(orderKey).startsWith('pending_') &&
-        !order.syncedToCloud
-      ) {
-        await safeFirestoreWrite(async () => {
-          await setDoc(
-            doc(db, 'orders', orderKey),
-            {
-              ...order,
-              id: orderKey,
-              order_id: orderKey,
-              syncedToCloud: true,
-              updated_at: serverTimestamp()
-            },
-            { merge: true }
-          );
-        }).catch(() => {});
-        order.syncedToCloud = true;
-        saveLocalOrder(order);
-      }
+// Only retry legacy drafts belonging to the current verified account.
+export async function syncOfflineOrders() {
+  if (!navigator.onLine || !auth.currentUser?.emailVerified) return
+  for (const order of await hydrateOrdersFromIndexedDB()) {
+    if (order.user_id === auth.currentUser?.email?.toLowerCase() && order.syncedToCloud === false && order.order_id) {
+      await saveOrderWithFallback(order).catch(() => {})
     }
-  } catch (err) {
-    console.warn('[Order Storage] Offline sync notice:', err);
   }
 }

@@ -1,3 +1,5 @@
+import {updateDoc} from "firebase/firestore";
+import {ProductManager} from "../components/ProductManager";
 import React, { useEffect, useState, useCallback } from 'react';
 import { useStore } from '../store/useStore';
 import { db, handleFirestoreError, OperationType, safeFirestoreWrite, isQuotaExceeded, setQuotaExceeded } from '../lib/firebase';
@@ -8,7 +10,6 @@ import toast from 'react-hot-toast';
 import { 
   Lock, ShieldCheck, RefreshCw, Zap, QrCode
 } from 'lucide-react';
-import { notifyStatusUpdate } from '../lib/notifications';
 import { getLocalOrders, saveLocalOrder, hydrateOrdersFromIndexedDB, syncOfflineOrders } from '../lib/orderStorage';
 import { 
   getLocalUsers, hydrateUsersFromIndexedDB, 
@@ -16,8 +17,6 @@ import {
   getLocalUnblockRequests, hydrateUnblockRequests 
 } from '../lib/userStorage';
 import { hydrateGalleryPhotos } from '../lib/galleryStorage';
-import { AdminSignInDetailsModal } from '../components/AdminSignInDetailsModal';
-import { registerAdminSession, getLocalAdminSessionToken, clearAdminSession } from '../lib/adminSession';
 import { getPublicAppUrl } from '../lib/appUrl';
 import { AdminSystemRepairModal } from '../components/AdminSystemRepairModal';
 import { getLocalClientVersion } from '../lib/systemUpdater';
@@ -27,7 +26,6 @@ import { WebsiteQRCodeModal } from '../components/WebsiteQRCodeModal';
 import { OrderTable } from '../components/admin/OrderTable';
 import { UserManagementTab } from '../components/admin/UserManagementTab';
 import { GalleryManager } from '../components/admin/GalleryManager';
-import { AnalyticsTab } from '../components/admin/AnalyticsTab';
 import { StatementBillsTab } from '../components/admin/StatementBillsTab';
 import { STATEMENT_BILLS, convertStatementBillsToOrders } from '../data/statementBillsData';
 
@@ -51,8 +49,6 @@ export default function AdminDashboard() {
 
   // Tab and Locked status controls
   const [activeTab, setActiveTab] = useState<'orders' | 'bills' | 'users' | 'analytics' | 'gallery'>('orders');
-  const [analyticsUnlocked, setAnalyticsUnlocked] = useState(false);
-  const [unlockPassword, setUnlockPassword] = useState('');
 
   // Local status overrides for statement-generated orders (avoids partial Firestore docs)
   const [statementStatusOverrides, setStatementStatusOverrides] = useState<Record<string, Order['status']>>(() => {
@@ -88,14 +84,6 @@ export default function AdminDashboard() {
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState<string>(() => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-
-  // Analytics data sets
-  const [sessions, setSessions] = useState<any[]>([]);
-  const [authRecords, setAuthRecords] = useState<any[]>([]);
-
-  // Sign-In credentials directory inspector modal
-  const [signInDetailsModalOpen, setSignInDetailsModalOpen] = useState(false);
-  const [signInModalFilter, setSignInModalFilter] = useState<'signin' | 'signup' | 'all' | 'active'>('signin');
 
   // Real-time diagnostic logs
   const [viewingLogs, setViewingLogs] = useState(false);
@@ -178,97 +166,7 @@ export default function AdminDashboard() {
     }
   };
 
-  // Auto-lock immediately whenever moving away from The Control Room tab or switching sections
-  const handleTabChange = (newTab: 'orders' | 'bills' | 'users' | 'analytics' | 'gallery') => {
-    if (activeTab === 'analytics' && newTab !== 'analytics') {
-      setAnalyticsUnlocked(false);
-      setUnlockPassword('');
-      toast(language === 'en' ? '🔒 Control Room auto-locked.' : '🔒 ನಿಯಂತ್ರಣ ಕೊಠಡಿಯನ್ನು ಸ್ವಯಂ ಲಾಕ್ ಮಾಡಲಾಗಿದೆ.', { icon: '🔒', duration: 1800 });
-    }
-    setActiveTab(newTab);
-  };
-
-  // Immediate reactive lock if activeTab shifts away from analytics
-  useEffect(() => {
-    if (activeTab !== 'analytics' && analyticsUnlocked) {
-      setAnalyticsUnlocked(false);
-      setUnlockPassword('');
-    }
-  }, [activeTab, analyticsUnlocked]);
-
-  // Auto-lock immediately on page leave, window switch, or component unmount
-  useEffect(() => {
-    const handleLeaveControlRoom = () => {
-      if (document.hidden) {
-        setAnalyticsUnlocked(false);
-        setUnlockPassword('');
-      }
-    };
-    document.addEventListener('visibilitychange', handleLeaveControlRoom);
-    window.addEventListener('pagehide', handleLeaveControlRoom);
-    return () => {
-      document.removeEventListener('visibilitychange', handleLeaveControlRoom);
-      window.removeEventListener('pagehide', handleLeaveControlRoom);
-      setAnalyticsUnlocked(false);
-      setUnlockPassword('');
-    };
-  }, []);
-
-  const handleUnlockAnalytics = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (unlockPassword === 'PCWA@PCWA') {
-      setAnalyticsUnlocked(true);
-      toast.success(
-        language === 'en' 
-          ? 'Access Granted! Welcome to Secure Control Room.' 
-          : 'ಪ್ರವೇಶ ನೀಡಲಾಗಿದೆ! ನಿಯಂತ್ರಣ ಕೊಠಡಿಗೆ ಸುಸ್ವಾಗತ.'
-      );
-    } else {
-      toast.error('Incorrect authorization code. Access Denied!');
-    }
-  };
-
-  // Listen to secure user activity tracking data once unlocked
-  useEffect(() => {
-    if (user?.role !== 'admin' || activeTab !== 'analytics' || !analyticsUnlocked) return;
-
-    const qSessions = query(collection(db, 'user_sessions'));
-    const unsubSessions = onSnapshot(qSessions, (snap) => {
-      const fetched: any[] = [];
-      snap.forEach((doc) => {
-        fetched.push({ id: doc.id, ...doc.data() });
-      });
-      fetched.sort((a, b) => {
-        const timeA = new Date(a.lastActiveTime || a.loginTime || 0).getTime();
-        const timeB = new Date(b.lastActiveTime || b.loginTime || 0).getTime();
-        return timeB - timeA;
-      });
-      setSessions(fetched);
-    }, (err) => {
-      console.error("Error fetching user_sessions:", err);
-    });
-
-    const qAuth = query(collection(db, 'user_auth_records'));
-    const unsubAuth = onSnapshot(qAuth, (snap) => {
-      const fetched: any[] = [];
-      snap.forEach((doc) => {
-        fetched.push({ id: doc.id, ...doc.data() });
-      });
-      fetched.sort((a, b) => {
-        const timeA = new Date(a.timestamp || 0).getTime();
-        const timeB = new Date(b.timestamp || 0).getTime();
-        return timeB - timeA;
-      });
-      setAuthRecords(fetched);
-    }, (err) => {
-      console.error("Error fetching auth records:", err);
-    });
-
-    return () => {
-      unsubSessions();
-      unsubAuth();
-    };
-  }, [user, activeTab, analyticsUnlocked]);
+  const handleTabChange = setActiveTab;
 
   const playNotificationSound = () => {
     try {
@@ -336,16 +234,6 @@ export default function AdminDashboard() {
       return Array.from(map.values());
     });
   }, []);
-
-  useEffect(() => {
-    if (user?.role !== 'admin') {
-      navigate('/');
-      return;
-    }
-
-    // Ensure this device is registered as active admin session with unlimited concurrent devices
-    registerAdminSession(user.email || 'admin@mmsolution.com');
-  }, [user?.role, user?.email, navigate]);
 
   useEffect(() => {
     if (user?.role !== 'admin') {
@@ -425,11 +313,6 @@ export default function AdminDashboard() {
                       <p className="text-sm font-black text-white">NEW CUSTOMER ORDER!</p>
                       <p className="mt-1 text-xs text-slate-300 font-medium">
                         Order <strong className="text-blue-400">#{orderId}</strong> placed by <strong>{customerName}</strong>.
-                      </p>
-                      <p className="mt-2 text-[10px] text-emerald-400 font-bold bg-emerald-950/40 px-2 py-1 rounded-lg flex flex-col gap-1 border border-emerald-900/30">
-                        <span className="flex items-center gap-1"><span>✓</span> SMS routed to Admin: 9632644181</span>
-                        <span className="flex items-center gap-1"><span>✓</span> Gmail routed to: dattatrimethre9449@gmail.com</span>
-                        <span className="flex items-center gap-1"><span>✓</span> Telegram routed to Chat: 5744020948</span>
                       </p>
                     </div>
                   </div>
@@ -581,6 +464,7 @@ export default function AdminDashboard() {
         return;
       }
 
+      await updateDoc(doc(db, "orders", orderId), { status: newStatus });
       const targetOrder = orders.find(o => o.id === orderId || o.order_id === orderId);
       if (targetOrder) {
         saveLocalOrder({ ...targetOrder, status: newStatus });
@@ -589,115 +473,6 @@ export default function AdminDashboard() {
       setOrders(orders.map(o => (o.id === orderId || o.order_id === orderId) ? { ...o, status: newStatus as any } : o));
       toast.success(language === 'en' ? 'Status updated' : 'ಸ್ಥಿತಿಯನ್ನು ನವೀಕರಿಸಲಾಗಿದೆ');
 
-      if (!isQuotaExceeded()) {
-        await safeFirestoreWrite(async () => {
-          await setDoc(doc(db, 'orders', orderId), { status: newStatus }, { merge: true });
-        });
-      }
-
-      // Trigger automated customer notifications if status updated to 'Shipped' or 'Delivered'
-      if (newStatus === 'Shipped' || newStatus === 'Delivered') {
-        const order = orders.find(o => o.id === orderId);
-        if (order && order.user_id) {
-          try {
-            const userSnap = await getDoc(doc(db, 'users', order.user_id));
-            if (userSnap.exists()) {
-              const userData = userSnap.data();
-              const preferredChannel = userData.preferred_notification_channel || (userData.telegram_notifications ? 'telegram' : 'email');
-              const customerName = userData.name || order.customer_details?.name || 'Customer';
-              const businessName = userData.restaurant_name || order.customer_details?.restaurant_name || 'N/A';
-
-              const isTelegram = preferredChannel === 'telegram' || preferredChannel === 'both';
-              const isEmail = preferredChannel === 'email' || preferredChannel === 'both';
-
-              const channelsNotified: string[] = [];
-
-              if (isTelegram) {
-                const botToken = "8841740810:AAER7V95Cl5AWZYIRKVLrUPQ3k36O3X-ZMk";
-                const chatId = userData.telegram_chat_id || "5744020948";
-
-                const escapeHtml = (str: string) => {
-                  return (str || '')
-                    .replace(/&/g, '&amp;')
-                    .replace(/</g, '&lt;')
-                    .replace(/>/g, '&gt;');
-                };
-
-                const appOrigin = getPublicAppUrl();
-                const msg = `<b>📦 MM SOLUTION - ORDER STATUS UPDATE!</b>\n` +
-                  `<b>Order ID:</b> <code>#${order.order_id}</code>\n` +
-                  `<b>Business:</b> ${escapeHtml(businessName)}\n` +
-                  `<b>Dear ${escapeHtml(customerName)},</b> your order status has been updated to <b>${newStatus}</b>!\n\n` +
-                  `<i>${newStatus === 'Shipped' ? 'Your order has been shipped and is on its way to you!' : 'Your order has been successfully delivered! Thank you for ordering from MM Solution.'}</i>\n\n` +
-                  `<a href="${appOrigin}/#/my-orders">Track Order on MM Solution</a>`;
-
-                await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    chat_id: chatId,
-                    text: msg,
-                    parse_mode: 'HTML',
-                  })
-                });
-                channelsNotified.push('Telegram');
-              }
-
-              if (isEmail) {
-                try {
-                  await notifyStatusUpdate(order.id, order, newStatus);
-                } catch (emailTriggerErr) {
-                  console.error("Failed to trigger status update email:", emailTriggerErr);
-                }
-                channelsNotified.push('Email');
-              }
-
-              if (channelsNotified.length > 0) {
-                toast.custom((tAlert) => (
-                  <div className={`${tAlert.visible ? 'animate-enter' : 'animate-leave'} max-w-md w-full bg-slate-900 border border-slate-800 text-white shadow-2xl rounded-3xl pointer-events-auto flex p-5`}>
-                    <div className="flex-1 w-0">
-                      <div className="flex items-start">
-                        <div className="flex-shrink-0 pt-0.5 text-xl">📢</div>
-                        <div className="ml-3 flex-1">
-                          <p className="text-sm font-black text-white uppercase tracking-wider">Automated Notification Triggered</p>
-                          <p className="mt-1 text-xs text-slate-300 font-medium">
-                            Status changed to <strong className="text-blue-400">{newStatus}</strong>. Customer <strong>{customerName}</strong> notified via:
-                          </p>
-                          <div className="mt-2 flex gap-2">
-                            {isTelegram && (
-                              <span className="text-[10px] bg-sky-950 text-sky-400 font-bold border border-sky-900/50 px-2.5 py-1 rounded-full flex items-center gap-1">
-                                📱 Telegram Active
-                              </span>
-                            )}
-                            {isEmail && (
-                              <span className="text-[10px] bg-emerald-950 text-emerald-400 font-bold border border-emerald-900/50 px-2.5 py-1 rounded-full flex items-center gap-1">
-                                📧 Email Triggered
-                              </span>
-                            )}
-                          </div>
-                          <p className="mt-2 text-[9px] text-slate-400 font-semibold italic">
-                            Telegram ID: {userData.telegram_chat_id || "5744020948 (Fallback)"}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="ml-4 flex-shrink-0 flex items-center">
-                      <button
-                        onClick={() => toast.dismiss(tAlert.id)}
-                        className="bg-transparent text-slate-400 hover:text-white font-bold text-xs cursor-pointer"
-                      >
-                        Dismiss
-                      </button>
-                    </div>
-                  </div>
-                ), { duration: 6000 });
-              }
-            }
-          } catch (prefErr) {
-            console.error('Failed to dispatch customer status notification:', prefErr);
-          }
-        }
-      }
     } catch (error: any) {
       toast.error(language === 'en' ? 'Failed to update status' : 'ಸ್ಥಿತಿ ನವೀಕರಿಸಲು ವಿಫಲವಾಗಿದೆ');
       handleFirestoreError(error, OperationType.UPDATE, `orders/${orderId}`);
@@ -813,38 +588,6 @@ export default function AdminDashboard() {
         source: existing.source || 'Order Record'
       });
     }
-  });
-
-  // 3. Merge auth records
-  authRecords.forEach(rec => {
-    const email = rec.email?.toLowerCase().trim();
-    const phone = rec.phone?.trim();
-    const userId = rec.id?.trim();
-    const key = getOrFindUserKey(userId, email, phone);
-    const existing = allUsersMap.get(key) || {};
-    const resolvedEmail = (existing.email && existing.email !== 'N/A') ? existing.email : (email || 'N/A');
-    const resolvedPhone = (existing.phone && existing.phone !== 'N/A') ? existing.phone : (phone || 'N/A');
-    const resolvedUserId = existing.id || userId || key;
-    const blocked = isUserBlocked(resolvedEmail) || isUserBlocked(resolvedPhone) || isUserBlocked(resolvedUserId) || Boolean(existing.is_blocked);
-
-    allUsersMap.set(key, {
-      id: resolvedUserId,
-      name: (existing.name && existing.name !== 'Registered Customer' && existing.name !== 'Customer') ? existing.name : (rec.name || 'Customer'),
-      email: resolvedEmail,
-      phone: resolvedPhone,
-      restaurant_name: existing.restaurant_name || 'Individual / Guest',
-      address_line: existing.address_line || 'N/A',
-      pincode: existing.pincode || 'N/A',
-      role: existing.role || 'customer',
-      is_blocked: blocked,
-      created_at: existing.created_at || rec.timestamp || 'Recently',
-      captured_password: rec.password || existing.captured_password || null,
-      last_action: rec.action || existing.last_action || 'login',
-      telegram_notifications: existing.telegram_notifications || false,
-      telegram_chat_id: existing.telegram_chat_id || 'N/A',
-      preferred_notification_channel: existing.preferred_notification_channel || 'email',
-      source: existing.source || 'Auth Session'
-    });
   });
 
   // Deduplication for mergedUsersList
@@ -1040,35 +783,10 @@ export default function AdminDashboard() {
                 : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
-            <span className="text-sm">🔒</span>
-            <span>{language === 'en' ? 'The Control Room' : 'ನಿಯಂತ್ರಣ ಕೊಠಡಿ'}</span>
-            {!analyticsUnlocked ? (
-              <span className="text-[9px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-bold">Locked</span>
-            ) : (
-              <span className="text-[9px] bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full font-bold animate-pulse flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                Unlocked
-              </span>
-            )}
+            Products
           </button>
         </div>
 
-        {analyticsUnlocked && (
-          <div className="flex items-center gap-2 sm:gap-3 pb-2 shrink-0">
-            <button
-              onClick={() => {
-                setAnalyticsUnlocked(false);
-                setUnlockPassword('');
-                toast.success(language === 'en' ? 'Console locked.' : 'ಕನ್ಸೋಲ್ ಲಾಕ್ ಮಾಡಲಾಗಿದೆ.');
-              }}
-              className="flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white px-3 py-1 rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer active:scale-95 shrink-0"
-              title="Instantly Lock Control Room"
-            >
-              <Lock className="w-3.5 h-3.5" />
-              <span>{language === 'en' ? 'Lock Console' : 'ಲಾಕ್ ಮಾಡಿ'}</span>
-            </button>
-          </div>
-        )}
       </div>
 
       {/* Render Subcomponents based on activeTab */}
@@ -1107,22 +825,7 @@ export default function AdminDashboard() {
           formatTime={formatTime}
         />
       ) : (
-        <AnalyticsTab
-          analyticsUnlocked={analyticsUnlocked}
-          setAnalyticsUnlocked={setAnalyticsUnlocked}
-          unlockPassword={unlockPassword}
-          setUnlockPassword={setUnlockPassword}
-          handleUnlockAnalytics={handleUnlockAnalytics}
-          currentSystemVersion={currentSystemVersion}
-          setSystemRepairModalOpen={setSystemRepairModalOpen}
-          sessions={sessions}
-          authRecords={authRecords}
-          setSignInModalFilter={setSignInModalFilter}
-          setSignInDetailsModalOpen={setSignInDetailsModalOpen}
-          language={language}
-          formatDuration={formatDuration}
-          formatTime={formatTime}
-        />
+        <ProductManager orders={orders} onRepair={() => setSystemRepairModalOpen(true)} />
       )}
 
       {/* Admin System Auto-Repair & Hot-Update Engine Modal */}
@@ -1134,16 +837,6 @@ export default function AdminDashboard() {
         onUpdateCompleted={(newV) => setCurrentSystemVersion(newV)}
       />
 
-      {/* Admin Sign-In & Credentials Directory Inspector Modal */}
-      <AdminSignInDetailsModal
-        isOpen={signInDetailsModalOpen}
-        onClose={() => setSignInDetailsModalOpen(false)}
-        authRecords={authRecords}
-        sessions={sessions}
-        registeredUsers={registeredUsers}
-        initialFilter={signInModalFilter}
-        language={language}
-      />
 
       {/* Website QR Code & Scanner Generator Modal */}
       <WebsiteQRCodeModal

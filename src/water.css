@@ -1,0 +1,517 @@
+:root {
+  --ink: #061f46;
+  --blue: #004fdb;
+  --ice: #eaf6ff;
+  --edge: clamp(20px, 6vw, 140px);
+}
+body {
+  font-family: 'Manrope Variable', Arial, sans-serif;
+  color: var(--ink);
+  background: #f5faff;
+}
+button,
+a {
+  cursor: pointer;
+  transition:
+    color 0.2s,
+    background 0.2s,
+    transform 0.22s;
+}
+button:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+.water-nav,
+.water-brand,
+.water-nav nav,
+.water-tools,
+.water-cart,
+.water-button,
+.water-outline,
+.water-actions,
+.volumes,
+.water-kicker,
+.water-strip,
+.water-strip > div,
+.shop-tools {
+  display: flex;
+  align-items: center;
+}
+.water-nav {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  height: 82px;
+  background: #ffffffdb;
+  backdrop-filter: blur(22px);
+  padding: 0 5%;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.water-nav.scrolled {
+  box-shadow: 0 3px 30px #061f4612;
+  background: white;
+}
+.water-brand {
+  gap: 10px;
+  font-weight: 900;
+  letter-spacing: -1px;
+  font-size: 22px;
+  white-space: nowrap;
+}
+.water-nav nav {
+  gap: 2.1vw;
+}
+.water-nav nav > a,
+.water-nav summary {
+  position: relative;
+  padding: 12px 0;
+  cursor: pointer;
+  list-style: none;
+}
+.water-nav nav > a.active,
+.water-nav nav a:hover {
+  color: var(--blue);
+}
+.water-nav nav > a.active:after {
+  content: '';
+  height: 2px;
+  background: var(--blue);
+  position: absolute;
+  bottom: 3px;
+  inset-inline: 0;
+}
+.water-tools {
+  gap: 1.35vw;
+}
+.water-cart,
+.water-button {
+  background: var(--blue);
+  color: white;
+  border-radius: 40px;
+  gap: 11px;
+  padding: 15px 25px;
+  font-weight: 700;
+  justify-content: center;
+}
+.water-cart {
+  padding: 11px 18px;
+  gap: 8px;
+}
+.water-cart b {
+  border-radius: 30px;
+  background: white;
+  color: var(--blue);
+  min-width: 19px;
+  font-size: 12px;
+  text-align: center;
+}
+.water-button:hover,
+.water-cart:hover {
+  background: #003fb4;
+  transform: translateY(-2px);
+}
+.water-hero {
+  position: relative;
+  isolation: isolate;
+  background: #d5ecff;
+  min-height: clamp(580px, 52vw, 1080px);
+  display: flex;
+  align-items: center;
+  padding: 4% var(--edge) 7%;
+  overflow: hidden;
+}
+.water-hero:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: url(/water.webp) center/100% 100% no-repeat;
+  z-index: -1;
+  transform: scale(var(--parallax, 1));
+  transform-origin: 75% 46%;
+}
+.water-kicker {
+  gap: 13px;
+  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 800;
+  color: #0048be;
+  letter-spacing: 0.21em;
+}
+.water-kicker:before {
+  content: '';
+  background: #005bf2;
+  width: 40px;
+  height: 2px;
+}
+.water-copy h1 {
+  font-size: clamp(62px, 7.3vw, 160px);
+  line-height: 0.98;
+  letter-spacing: -0.069em;
+  font-weight: 850;
+  margin: 24px 0;
+  color: #051f49;
+}
+.water-copy em {
+  color: var(--blue);
+  font-style: normal;
+}
+.water-copy p {
+  font-size: clamp(16px, 1.37vw, 26px);
+  max-width: 25em;
+  line-height: 1.6;
+  color: #294768;
+  font-weight: 500;
+}
+.water-actions,
+.volumes {
+  gap: 14px;
+  margin-top: 32px;
+  flex-wrap: wrap;
+}
+.water-outline {
+  border: 1px solid #1450a2;
+  border-radius: 40px;
+  color: #073e90;
+  padding: 14px 25px;
+  gap: 10px;
+  font-weight: 750;
+  background: #ffffff52;
+  justify-content: center;
+}
+.water-outline:hover {
+  background: white;
+}
+.water-360 {
+  position: absolute;
+  bottom: 9%;
+  right: 6%;
+  border-radius: 40px;
+  padding: 12px 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #ffffffed;
+  box-shadow: 0 6px 32px #05356e29;
+  color: #003c9d;
+  font-size: 14px;
+  font-weight: 800;
+}
+.water-concept {
+  position: absolute;
+  bottom: 12px;
+  right: 5%;
+  color: white;
+  font-weight: 600;
+  background: #00376aa6;
+  border-radius: 10px;
+  padding: 2px 8px;
+  font-size: 11px;
+}
+.water-strip {
+  background: white;
+  padding: 2.4vw 7%;
+  justify-content: space-around;
+  gap: 20px;
+  border-bottom: 1px solid #dae6ef;
+}
+.water-strip > div {
+  gap: 18px;
+  justify-content: center;
+  flex: 1;
+}
+.water-strip > div + div {
+  border-left: 1px solid #d9e5ef;
+}
+.water-strip svg {
+  color: var(--blue);
+}
+.water-strip small {
+  display: block;
+  color: #52647f;
+  font-size: 14px;
+}
+.water-view {
+  position: fixed;
+  margin: auto;
+  background: linear-gradient(145deg, #fff, #caebff);
+  width: min(480px, 95vw);
+  border-radius: 28px;
+  padding: 18px;
+  text-align: center;
+  color: var(--ink);
+}
+.water-view::backdrop {
+  background: #01153099;
+  backdrop-filter: blur(6px);
+}
+.water-view p {
+  margin: 12px 0;
+  font-size: 13px;
+}
+.water-view .water-button {
+  margin: 18px auto 0;
+}
+.volumes {
+  justify-content: center;
+  margin-top: 12px;
+  gap: 8px;
+}
+.volumes button {
+  border: 1px solid #71a3df;
+  padding: 6px 11px;
+  border-radius: 22px;
+}
+.volumes button[aria-pressed='true'] {
+  background: white;
+  border-color: var(--blue);
+}
+.shop {
+  padding: 64px var(--edge);
+  background: #f4f9fe;
+  color: var(--ink);
+}
+.shop h1,
+.shop h2 {
+  font-weight: 800;
+  font-size: clamp(30px, 3.5vw, 64px);
+  letter-spacing: -0.05em;
+  line-height: 1.2;
+}
+.shop-tools {
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 24px 0;
+}
+.shop input,
+.shop select,
+.shop textarea {
+  padding: 12px 16px;
+  max-width: 100%;
+  border-radius: 14px;
+  background: white;
+  border: 1px solid #c7dcea;
+}
+.shop-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+.shop article {
+  border-radius: 24px;
+  padding: 24px;
+  background: white;
+  box-shadow: 0 8px 32px #0734720a;
+}
+.shop article p {
+  color: #425977;
+  margin: 8px 0;
+}
+.shop article h3 {
+  font-weight: 800;
+  font-size: 23px;
+}
+.shop article img {
+  width: 100%;
+  height: 300px;
+  object-fit: contain;
+  border-radius: 18px;
+  background: var(--ice);
+}
+.shop article img.concept {
+  object-fit: cover;
+  object-position: 95% 50%;
+}
+.shop article button,
+.shop article a {
+  font-weight: 700;
+}
+.shop article button:hover {
+  transform: translateY(-2px);
+}
+.shop article .water-button {
+  padding: 11px 18px;
+}
+.shop article .shop-tools {
+  margin: 15px 0 0;
+}
+.water-nav details div {
+  position: absolute;
+  background: white;
+  box-shadow: 0 15px 35px #06294c22;
+  border-radius: 15px;
+  padding: 16px;
+  display: grid;
+  gap: 14px;
+}
+@media (max-width: 1150px) {
+  .water-brand {
+    font-size: 18px;
+  }
+  .water-nav {
+    padding: 0 3%;
+  }
+  .water-nav nav {
+    gap: 16px;
+  }
+  .water-tools {
+    gap: 12px;
+  }
+  .water-hero:before {
+    background-size: auto 100%;
+    background-position: 62% center;
+  }
+}
+@media (max-width: 1023px) {
+  .water-nav {
+    height: 70px;
+    padding: 0 5%;
+  }
+  .water-nav nav {
+    display: none;
+  }
+  .water-nav nav.expanded {
+    display: flex;
+    position: absolute;
+    top: 100%;
+    right: 0;
+    background: white;
+    flex-direction: column;
+    width: min(350px, 100%);
+    padding: 20px;
+    gap: 5px;
+    box-shadow: 0 25px 30px #07294423;
+    overflow: auto;
+    max-height: 80svh;
+  }
+  .water-nav details div {
+    position: static;
+    box-shadow: none;
+    text-align: center;
+  }
+  .water-nav summary {
+    text-align: center;
+  }
+  .water-copy h1 {
+    font-size: 7.4vw;
+  }
+  .water-copy p {
+    width: 45vw;
+  }
+  .water-actions {
+    gap: 10px;
+  }
+  .water-actions > * {
+    font-size: 14px;
+    padding: 13px 17px;
+  }
+  .water-strip > div {
+    gap: 10px;
+  }
+  .water-strip {
+    padding: 24px 3%;
+    font-size: 14px;
+  }
+  .water-strip small {
+    font-size: 12px;
+  }
+  .water-hero:before {
+    background-position: 56% center;
+  }
+}
+@media (max-width: 740px) {
+  .water-brand {
+    font-size: 16px;
+    gap: 5px;
+  }
+  .water-brand img {
+    width: 27px;
+  }
+  .water-cart {
+    padding: 8px 10px;
+    gap: 4px;
+  }
+  .water-tools {
+    gap: 12px;
+  }
+  .water-tools > a > span,
+  .water-tools > .wishlist,
+  .water-tools > .search {
+    display: none;
+  }
+  .water-hero {
+    padding: 37px 5% min(102vw, 540px);
+    min-height: 0;
+    background: linear-gradient(145deg, #e3f4ff, #a5d9ff);
+  }
+  .water-hero:before {
+    top: auto;
+    height: min(97vw, 515px);
+    background-size: auto 100%;
+    background-position: 96% bottom;
+    mask-image: linear-gradient(transparent, #000 6%);
+  }
+  .water-copy h1 {
+    font-size: 12vw;
+    margin: 17px 0;
+  }
+  .water-copy p {
+    width: 100%;
+    font-size: 15px;
+    max-width: 360px;
+  }
+  .water-kicker {
+    font-size: 10px;
+  }
+  .water-actions {
+    margin-top: 21px;
+  }
+  .water-actions > * {
+    padding: 13px 16px;
+    font-size: 13px;
+    gap: 6px;
+  }
+  .water-360 {
+    right: auto;
+    left: 5%;
+    bottom: 6%;
+  }
+  .water-strip {
+    align-items: flex-start;
+    gap: 4px;
+  }
+  .water-strip > div {
+    flex-direction: column;
+    text-align: center;
+    font-size: 12px;
+  }
+  .water-strip small {
+    display: none;
+  }
+  .water-strip svg {
+    width: 26px;
+  }
+  .shop {
+    padding: 40px 5%;
+  }
+  .shop-grid {
+    grid-template-columns: 1fr;
+  }
+  .shop article {
+    padding: 16px;
+  }
+  .shop article img {
+    height: 235px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *:before,
+  *:after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,3 +1,5 @@
+import Catalog from "./Catalog"
+import Storefront from "../components/Storefront";
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
@@ -32,7 +34,7 @@ export default function Home() {
       bottleShapeAndSize: 'Bottle Shape & Size',
       customWhiteLabel: 'Sample Restaurant Label',
       labelFeatureDesc: 'Print-ready sample label showing how your restaurant name and logo will appear.',
-      sizesTitle: 'Our Premium Bottle Sizes',
+      sizesTitle: 'Custom label examples',
       sizesSubtitle: 'Select the perfect volume that fits your commercial service, dining table size, or special events. Each comes with premium PET transparency and a personalized label.',
       min50Bottles: 'Min. 12 Bottles',
       customizeLabel: 'Customize Label',
@@ -361,185 +363,7 @@ export default function Home() {
   return (
     <div className="w-full bg-gradient-to-b from-sky-100/60 via-sky-50 to-blue-50/50">
       
-      {/* ========================================================
-          1. HERO SECTION: Side-by-Side Brand Headline & Symmetric Bottle Showcase
-          ======================================================== */}
-      <section className="relative overflow-hidden bg-mesh-water pt-6 sm:pt-10 lg:pt-12 pb-8 sm:pb-14 border-b border-sky-100/90">
-        {/* Animated Creative Ambient Water Particles & Globs */}
-        <div className="absolute -top-24 -left-24 w-96 h-96 bg-sky-200/35 rounded-full blur-3xl animate-pulse-glow pointer-events-none"></div>
-        <div className="absolute top-1/3 -right-24 w-96 h-96 bg-blue-200/30 rounded-full blur-3xl animate-float-reverse pointer-events-none"></div>
-
-        {/* Floating Water Bubble Particles */}
-        <div className="absolute inset-0 overflow-hidden pointer-events-none z-0">
-          <div className="water-particle w-3 h-3 left-[10%] bottom-0 animate-bubble-1"></div>
-          <div className="water-particle w-2 h-2 left-[25%] bottom-0 animate-bubble-2"></div>
-          <div className="water-particle w-4 h-4 left-[60%] bottom-0 animate-bubble-3"></div>
-          <div className="water-particle w-2.5 h-2.5 left-[85%] bottom-0 animate-bubble-1" style={{ animationDelay: '1.5s' }}></div>
-          <div className="water-particle w-3.5 h-3.5 left-[45%] bottom-0 animate-bubble-2" style={{ animationDelay: '3s' }}></div>
-        </div>
-
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8 xl:gap-10 items-center">
-            
-            {/* Left Column: Brand Kicker, Headline, Subheading & Twin CTA Buttons */}
-            <motion.div 
-              initial={{ opacity: 0, x: -20 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-              className="w-full space-y-4 sm:space-y-5 text-left"
-            >
-              <div className="inline-flex items-center gap-2 text-xs font-bold text-sky-800 bg-white/80 border border-sky-200/80 px-3.5 py-1.5 rounded-full shadow-2xs">
-                <Droplets className="w-3.5 h-3.5 text-sky-600" />
-                <span>{language === 'en' ? 'Custom B2B Water Bottles • ₹99.99 / Box' : 'ಕಸ್ಟಮ್ ಬಿ2ಬಿ ನೀರಿನ ಬಾಟಲಿಗಳು • ₹99.99 / ಬಾಕ್ಸ್'}</span>
-              </div>
-
-              <h1 className="font-display text-[2.15rem] sm:text-[2.6rem] lg:text-[2.85rem] xl:text-[3.25rem] font-black tracking-tight text-slate-950 leading-[1.1] [text-wrap:balance]">
-                {language === 'en' ? (
-                  <>
-                    Your Brand On{' '}
-                    <span className="text-gradient-sky underline decoration-sky-300/70 decoration-wavy decoration-2 underline-offset-4">
-                      Your Water Bottle
-                    </span>
-                  </>
-                ) : (
-                  t.heroHeading
-                )}
-              </h1>
-              
-              <p className="text-sm sm:text-base lg:text-[17px] text-slate-600 font-medium leading-relaxed max-w-xl">
-                {t.heroSubheading}
-              </p>
-              
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <motion.button
-                  whileHover={{ y: -2 }}
-                  whileTap={{ scale: 0.98 }}
-                  onClick={handleScrollToCustomizer}
-                  id="hero-start-order-btn" 
-                  className="btn-creative-primary group text-white h-12 px-6 rounded-2xl font-display font-bold text-sm sm:text-[15px] tracking-tight transition-all cursor-pointer inline-flex items-center justify-center gap-2.5 whitespace-nowrap shrink-0"
-                >
-                  <span>{t.startOrder}</span>
-                  <ArrowRight className="w-4 h-4 text-white transition-transform duration-200 group-hover:translate-x-1" />
-                </motion.button>
-
-                <motion.a 
-                  whileHover={{ y: -2 }}
-                  whileTap={{ scale: 0.98 }}
-                  href="https://wa.me/918904528655?text=Hello%20MM%20Solution,%20I%20want%20to%20inquire%20about%20custom%20water%20bottles."
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  id="hero-whatsapp-btn"
-                  className="inline-flex items-center justify-center gap-2.5 bg-white/95 text-[#ea580c] border border-white/90 hover:border-orange-200 h-12 px-5 rounded-2xl font-display font-bold text-sm hover:bg-white transition-all shadow-sm hover:shadow-md cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <MessageSquare className="w-4 h-4 text-[#ea580c] fill-orange-50 shrink-0" />
-                  <span>{t.talkWhatsApp}</span>
-                </motion.a>
-              </div>
-            </motion.div>
-
-            {/* Right Column: Balanced Dual Showcase Card + 3-Column Bottom Quick-Spec Strip */}
-            <motion.div 
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ duration: 0.55, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
-              className="w-full flex justify-center"
-            >
-              <div className="glass-showcase-premium rounded-[34px] sm:rounded-[38px] p-4 sm:p-5 lg:p-6 w-full relative overflow-hidden transition-all duration-300">
-                {/* Soft ambient top highlight for seamless edge blending */}
-                <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-4/5 h-44 bg-gradient-to-b from-white/75 to-transparent blur-2xl pointer-events-none"></div>
-                
-                {/* Top Row: Symmetric 2-Column Showcase (Bottle Shape & Size | Sample Restaurant Label) */}
-                <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] gap-5 lg:gap-6 items-stretch relative z-10">
-                  
-                  {/* 1. Bottle Shape & Size Column */}
-                  <div className="flex flex-col items-center justify-between h-full">
-                    <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[10px] lg:text-[11px] font-display font-extrabold uppercase tracking-wider bg-gradient-to-r from-blue-600 via-indigo-600 to-sky-600 text-white shadow-sm shadow-blue-500/20 mb-3 select-none whitespace-nowrap">
-                      <Sparkles className="w-3 h-3 text-sky-200 shrink-0" />
-                      <span>{t.bottleShapeAndSize}</span>
-                    </div>
-                    <div className="w-full flex-1 flex flex-col justify-between">
-                      <TransparentBottlesPhoto className="w-full h-full" />
-                    </div>
-                  </div>
-
-                  {/* Soft Vertical Gradient Hairline Divider */}
-                  <div className="hidden sm:block w-px self-stretch bg-gradient-to-b from-transparent via-sky-200/60 to-transparent my-2" />
-
-                  {/* 2. Sample Restaurant Label Column (Matched 1:1 Height & Smooth Rounded-[22px] Frame) */}
-                  <div className="flex flex-col items-center justify-between h-full group/label">
-                    <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[10px] lg:text-[11px] font-display font-extrabold uppercase tracking-wider bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 text-white shadow-sm shadow-emerald-500/20 mb-3 select-none whitespace-nowrap">
-                      <Sparkles className="w-3 h-3 text-emerald-200 shrink-0" />
-                      <span>{t.customWhiteLabel}</span>
-                    </div>
-
-                    <div className="w-full flex-1 flex flex-col items-center justify-between gap-2.5">
-                      <div className="relative w-full h-[142px] sm:h-[152px] rounded-[22px] bg-[#060c18] p-2 flex items-center justify-center overflow-hidden shadow-[0_12px_28px_-8px_rgba(15,23,42,0.35)] ring-1 ring-white/15">
-                        <div className="w-full transition-transform duration-500 ease-out group-hover/label:scale-[1.03]">
-                          <SampleRestaurantLabel className="w-full" />
-                        </div>
-                        <div className="absolute inset-0 rounded-[22px] shadow-[inset_0_1px_1px_rgba(255,255,255,0.2)] pointer-events-none"></div>
-                      </div>
-
-                      <div className="w-full flex items-center justify-between px-1.5 pt-0.5 text-[10.5px] font-bold text-slate-600">
-                        <span className="inline-flex items-center gap-1 text-emerald-700 font-extrabold">
-                          <Check className="w-3 h-3 text-emerald-600 stroke-[2.5]" />
-                          Waterproof Vinyl
-                        </span>
-                        <span className="text-slate-400">Free Digital Proof</span>
-                      </div>
-                    </div>
-                  </div>
-
-                </div>
-
-                {/* Bottom Row: Horizontal 3-Column Quick-Spec Strip (Full text, no truncation) */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 mt-5 pt-4 border-t border-sky-200/45 relative z-10">
-                  <motion.div 
-                    whileHover={{ y: -2 }}
-                    className="bg-white/80 hover:bg-white/95 backdrop-blur-md border border-white/90 flex items-center gap-2.5 px-3 py-2.5 rounded-2xl shadow-2xs transition-all text-left"
-                  >
-                    <div className="w-7 h-7 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center shrink-0">
-                      <Truck className="w-3.5 h-3.5" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="font-display text-[9px] uppercase font-black tracking-wider text-slate-400 leading-none">{t.delivery}</div>
-                      <div className="font-display text-[11px] lg:text-xs font-extrabold text-slate-900 leading-tight mt-0.5">{t.deliveryDetail}</div>
-                    </div>
-                  </motion.div>
-                  
-                  <motion.div 
-                    whileHover={{ y: -2 }}
-                    className="bg-white/80 hover:bg-white/95 backdrop-blur-md border border-white/90 flex items-center gap-2.5 px-3 py-2.5 rounded-2xl shadow-2xs transition-all text-left"
-                  >
-                    <div className="w-7 h-7 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center shrink-0">
-                      <ShieldCheck className="w-3.5 h-3.5" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="font-display text-[9px] uppercase font-black tracking-wider text-slate-400 leading-none">{t.minOrder}</div>
-                      <div className="font-display text-[11px] lg:text-xs font-extrabold text-slate-900 leading-tight mt-0.5">{t.minOrderDetail}</div>
-                    </div>
-                  </motion.div>
-                  
-                  <motion.div 
-                    whileHover={{ y: -2 }}
-                    className="bg-white/80 hover:bg-white/95 backdrop-blur-md border border-white/90 flex items-center gap-2.5 px-3 py-2.5 rounded-2xl shadow-2xs transition-all text-left"
-                  >
-                    <div className="w-7 h-7 rounded-xl bg-cyan-500/10 text-cyan-600 flex items-center justify-center shrink-0">
-                      <Droplets className="w-3.5 h-3.5" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="font-display text-[9px] uppercase font-black tracking-wider text-slate-400 leading-none">{t.sizes}</div>
-                      <div className="font-display text-[11px] lg:text-xs font-extrabold text-slate-900 leading-tight mt-0.5">{t.sizesDetail}</div>
-                    </div>
-                  </motion.div>
-                </div>
-
-              </div>
-            </motion.div>
-
-          </div>
-        </div>
-      </section>
+      <Storefront/><Catalog embedded/>
 
       {/* ========================================================
           2. OUR BOTTLE SIZES SECTION (Realistic Bottle size cards)
@@ -549,14 +373,14 @@ export default function Home() {
           
           <div className="text-center max-w-2xl mx-auto mb-6 sm:mb-8">
             <span className="text-blue-600 text-[11px] font-black uppercase tracking-widest bg-blue-50/90 border border-blue-200/80 px-3.5 py-1 rounded-full shadow-2xs">
-              {language === 'en' ? 'Select Volume' : 'ಗಾತ್ರವನ್ನು ಆಯ್ಕೆಮಾಡಿ'}
+              {language === 'en' ? 'Design studio' : 'ಗಾತ್ರವನ್ನು ಆಯ್ಕೆಮಾಡಿ'}
             </span>
             <h2 className="font-display text-2xl sm:text-[28px] font-black text-slate-900 tracking-tight mt-3">
               {t.sizesTitle}
             </h2>
             <div className="mt-2.5 flex items-center justify-center gap-2">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-800 bg-amber-50/90 border border-amber-200 px-3.5 py-1 rounded-full shadow-2xs">
-                {language === 'en' ? 'Notice: 250ml, 300ml & 2L currently out of stock • 500ml & 1L ready for dispatch' : 'ಸೂಚನೆ: 250ಮಿಲಿ, 300ಮಿಲಿ ಮತ್ತು 2ಲೀ ಸ್ಟಾಕ್ ಮುಗಿದಿದೆ • 500ಮಿಲಿ ಮತ್ತು 1ಲೀ ಆರ್ಡರ್‌ಗೆ ಸಿದ್ಧವಿದೆ'}
+                {language==="en"?"Sample concepts · Final artwork by MM Solution":"ಮಾದರಿ ವಿನ್ಯಾಸಗಳು"}
               </span>
             </div>
           </div>
