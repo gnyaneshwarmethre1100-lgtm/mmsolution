@@ -43,18 +43,6 @@ export type BottleSize = '250ml' | '300ml' | '500ml' | '1L' | '2L';
 export const IN_STOCK_BOTTLE_SIZES: BottleSize[] = ['500ml', '1L'];
 export const OUT_OF_STOCK_BOTTLE_SIZES: BottleSize[] = ['250ml', '300ml', '2L'];
 
-export const ADMIN_EMAILS = [
-  'gnyaneshwarmethre1100@gmail.com',
-  'dattatrimethre9449@gmail.com',
-  'admin@mmsolution.com',
-] as const;
-
-export function isAdminEmail(email?: string | null): boolean {
-  if (!email) return false;
-  const normalized = email.trim().toLowerCase();
-  return (ADMIN_EMAILS as readonly string[]).includes(normalized);
-}
-
 export function sanitizeBottleSize(size?: string | null): BottleSize {
   if (size && IN_STOCK_BOTTLE_SIZES.includes(size as BottleSize)) {
     return size as BottleSize;
@@ -83,6 +71,8 @@ export interface OrderItem {
 }
 
 export interface Order {
+  tracking?: string;
+  uid?: string;
   id: string; // Document ID
   order_id: string; // Friendly ID
   user_id: string | null;

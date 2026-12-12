@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mm-solution-pwa-v3';
+const CACHE_NAME = 'mm-solution-pwa-v4';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -34,6 +34,7 @@ self.addEventListener('activate', (event) => {
 // Fetch: Network-First for navigation & scripts/styles to avoid stale locks, cache fallback for offline
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
 
   // Skip non-GET requests and Firebase/Analytics streaming endpoints
   if (event.request.method !== 'GET') return;

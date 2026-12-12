@@ -1,9 +1,12 @@
+import {getFunctions,httpsCallable} from "firebase/functions"
+import toast from "react-hot-toast"
+import {Link} from "react-router-dom"
 import { MapPin, Phone, Instagram, MessageSquare } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useStore } from '../store/useStore';
 
 export default function Contact() {
-  const { language } = useStore();
+  const { language,user } = useStore();
 
   const t = {
     en: {
@@ -37,6 +40,7 @@ export default function Contact() {
         <p className="text-xs sm:text-sm text-slate-500 font-medium">{t.subtitle}</p>
       </motion.div>
 
+      {user?<form className="grid gap-3 max-w-xl mb-6" onSubmit={async e=>{e.preventDefault();const form=e.currentTarget;try{await httpsCallable(getFunctions(),"contactSupport")({message:new FormData(form).get("message")});form.reset();toast.success("Message sent")}catch{toast.error("Could not send. Please wait a minute or call us.")}}}><textarea className="p-4 bg-white rounded-xl" required maxLength={1500} name="message" placeholder="How can we help?"/><button className="water-button">Send message</button></form>:<Link className="block mb-6 underline" to="/auth?next=contact">Sign in to send a message</Link>}
       {/* Grid of clean contact detail cards */}
       <div className="grid sm:grid-cols-2 gap-3 sm:gap-4 max-w-4xl">
         {/* 1. Phone Card - Entire Card is Clickable */}

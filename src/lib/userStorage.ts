@@ -318,30 +318,21 @@ export async function hydrateUsersFromIndexedDB(): Promise<User[]> {
 export async function saveUserWithFallback(newUser: User): Promise<void> {
   // Always save locally to both localStorage and IndexedDB
   saveLocalUser(newUser);
-  console.log('[UserStorage] Saved user locally in storage & IndexedDB:', newUser.email || newUser.phone);
 
   if (isQuotaExceeded()) {
     return;
   }
 
   // Try background Firestore save with safe write wrapper
-  const cleanPhone = (newUser.phone || '').replace(/\D/g, '');
+
   
   if (newUser.email && newUser.email.includes('@') && !newUser.email.endsWith('@mmsolution.in')) {
     await safeFirestoreWrite(async () => {
-      console.log('[UserStorage] Syncing user document to Firestore:', newUser.email);
       const userDocRef = doc(db, 'users', newUser.email.trim().toLowerCase());
       await setDoc(userDocRef, newUser, { merge: true });
-      console.log('[UserStorage] User document synced to Firestore successfully:', newUser.email);
     });
   }
 
-  if (cleanPhone && cleanPhone.length >= 10) {
-    await safeFirestoreWrite(async () => {
-      const phoneDocRef = doc(db, 'users', cleanPhone.slice(-10));
-      await setDoc(phoneDocRef, newUser, { merge: true });
-    });
-  }
 }
 
 export async function deleteUserDataCompletely(email: string): Promise<void> {

@@ -1,0 +1,17 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function verified(){return request.auth != null && request.auth.token.email_verified == true;}
+    function admin(){return verified() && request.auth.token.admin == true;}
+    function image(){return request.resource.size < 5*1024*1024 && request.resource.contentType.matches('image/(jpeg|png|webp)');}
+    match /catalog/{file} {
+      allow read: if true;
+      allow create: if admin() && (image() || (file.matches('.*[.]glb') && request.resource.contentType == 'model/gltf-binary' && request.resource.size < 15*1024*1024));
+      allow delete: if admin();
+    }
+    match /avatars/{uid}/{file} {
+      allow read,delete: if verified() && uid == request.auth.uid;
+      allow create: if verified() && uid == request.auth.uid && image();
+    }
+  }
+}

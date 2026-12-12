@@ -3,7 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>MM Solution B2B Orders</title>
+    <title>Custom bottled water in Karnataka · MM Solution</title>
+    <meta name="description" content="Order custom-labelled packaged drinking water in 500 ml and 1 L boxes for hotels, restaurants and events across Karnataka.">
+    <meta property="og:title" content="MM Solution · Custom bottled water">
+    <meta property="og:type" content="website">
+    <meta property="og:image" content="https://mmsolution.vercel.app/water.webp">
+    <link rel="canonical" href="https://mmsolution.vercel.app/">
+    <link rel="icon" href="/drop.svg">
+    <link rel="preload" as="image" href="/water.webp">
 
     <!-- PWA Manifest & Meta Tags -->
     <link rel="manifest" href="/manifest.json" />
@@ -14,52 +21,6 @@
     <meta name="apple-mobile-web-app-title" content="MM Solution" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
 
-    <script>
-      // Suppress benign WebSocket connection error rejections in dev/iframe preview
-      window.addEventListener('unhandledrejection', function (event) {
-        var reason = event && event.reason;
-        var msg = (reason && reason.message) || String(reason || '');
-        if (
-          msg.includes('WebSocket') ||
-          msg.includes('websocket') ||
-          msg.includes('closed without opened') ||
-          msg.includes('failed to connect') ||
-          msg.includes('network error') ||
-          msg.includes('Missing or insufficient permissions') ||
-          msg.includes('permission-denied') ||
-          msg.includes('Quota')
-        ) {
-          event.preventDefault();
-          if (event.stopImmediatePropagation) event.stopImmediatePropagation();
-        }
-      });
-      window.addEventListener('error', function (event) {
-        var msg = (event && event.message) || '';
-        if (
-          msg.includes('WebSocket') ||
-          msg.includes('websocket') ||
-          msg.includes('closed without opened')
-        ) {
-          event.preventDefault();
-          if (event.stopImmediatePropagation) event.stopImmediatePropagation();
-        }
-      }, true);
-
-      // Early PWA beforeinstallprompt capture
-      window.addEventListener('beforeinstallprompt', function (event) {
-        event.preventDefault();
-        window.__pwaInstallPrompt = event;
-      });
-
-      // Register PWA Service Worker
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', function () {
-          navigator.serviceWorker.register('/sw.js').catch(function (err) {
-            console.log('SW registration note:', err);
-          });
-        });
-      }
-    </script>
   </head>
   <body>
     <div id="root"></div>

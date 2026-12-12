@@ -36,8 +36,10 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.onOrderStatusUpdated = exports.onNewOrderPlaced = void 0;
-const firestore_1 = require("firebase-functions/v2/firestore");
+exports.recordChange = exports.rateOrder = exports.contactSupport = exports.submitOrder = exports.statementBills = exports.onOrderStatusUpdated = exports.onNewOrderPlaced = void 0;
+const firestore_1 = require("firebase-admin/firestore");
+const https_1 = require("firebase-functions/v2/https");
+const firestore_2 = require("firebase-functions/v2/firestore");
 const logger = __importStar(require("firebase-functions/logger"));
 const admin = __importStar(require("firebase-admin"));
 const nodemailer = __importStar(require("nodemailer"));
@@ -45,8 +47,8 @@ const twilio_1 = __importDefault(require("twilio"));
 // Initialize Firebase Admin
 admin.initializeApp();
 // Configured targets for the administrator
-const ADMIN_EMAIL = "gnyaneshwarmethre1100@gmail.com";
-const ADMIN_PHONE = "+919632644181";    // Desiomgnated admin number with country prefix
+const ADMIN_EMAIL = "gnyaneshwarmethre1100@gmail.com, dattatrimethre9449@gmail.com";
+const ADMIN_PHONE = "+919632644181"; // Designated admin number with country prefix
 /**
  * Helper to safely get environment variables, stripping outer quotes if they exist,
  * and trimming any trailing spaces.
@@ -59,10 +61,29 @@ function getCleanEnvVar(name, defaultValue = "") {
     return value.replace(/^["']|["']$/g, "").trim();
 }
 /**
- * Triggered when a new order is added to Firestore.
- * Dispatches an Email (dattatrimethre9449@gmail.com) and an SMS (9632644181).
+ * Writes logs directly into the custom Firestore database.
+ * This ensures we can diagnose any environment or SMTP/API failures directly from the client console.
  */
-exports.onNewOrderPlaced = (0, firestore_1.onDocumentCreated)({
+async function logToFirestore(action, status, details) {
+    try {
+        const dbId = "ai-studio-742678d4-628e-4657-bab6-bb2038a4edc5";
+        const detailsString = JSON.stringify({ orderId: details?.orderId || null });
+        await (0, firestore_1.getFirestore)(dbId).collection("function_logs").add({
+            action,
+            status,
+            details: detailsString,
+            timestamp: firestore_1.FieldValue.serverTimestamp()
+        });
+    }
+    catch (err) {
+        logger.error("Notification error");
+    }
+}
+/**
+ * Triggered when a new order is added to Firestore.
+ * Dispatches an Email (gnyaneshwarmethre1100@gmail.com, dattatrimethre9449@gmail.com) and an SMS (9632644181).
+ */
+exports.onNewOrderPlaced = (0, firestore_2.onDocumentCreated)({
     document: "orders/{orderId}",
     database: "ai-studio-742678d4-628e-4657-bab6-bb2038a4edc5"
 }, async (event) => {
@@ -73,7 +94,8 @@ exports.onNewOrderPlaced = (0, firestore_1.onDocumentCreated)({
     }
     const orderData = snapshot.data();
     const orderId = event.params.orderId;
-    logger.info(`Processing new order: ${orderId}`, { orderData });
+    logger.info("Notification event");
+    await logToFirestore("onNewOrderPlaced_triggered", "info", { orderId, customerName: orderData?.customer_details?.name });
     const customerDetails = orderData.customer_details || {};
     const customerName = customerDetails.name || "N/A";
     const customerPhone = customerDetails.phone || "N/A";
@@ -87,26 +109,26 @@ exports.onNewOrderPlaced = (0, firestore_1.onDocumentCreated)({
     let itemsText = "";
     const items = orderData.items || [];
     items.forEach((item, idx) => {
-        const paperType = item.paperType || "Standard";
-        const thickness = item.thickness || "N/A";
-        const lamination = item.lamination || "None";
-        const quantity = item.quantity || 0;
-        const price = item.price || 0;
+        const bottleSize = item.bottle_size || item.size || orderData.size || "500ml";
+        const quantity = Number(item.quantity || 12);
+        const boxes = Number(item.boxes || orderData.boxes || Math.max(1, Math.ceil(quantity / 12)));
+        const price = Number(item.price || ((boxes * 100) - 0.01)).toFixed(2);
         itemsHtml += `
       <tr style="border-bottom: 1px solid #e2e8f0;">
         <td style="padding: 12px 8px; font-size: 14px; color: #1e293b;">#${idx + 1}</td>
         <td style="padding: 12px 8px; font-size: 14px; color: #1e293b;">
-          <strong>${paperType} Paper</strong><br/>
-          <span style="font-size: 12px; color: #64748b;">Thickness: ${thickness} | Lamination: ${lamination}</span>
+          <strong>${bottleSize} Packaged Drinking Water</strong><br/>
+          <span style="font-size: 12px; color: #64748b;">Packaging: ${boxes} Box(es) (${quantity} Bottles) • Rate: ₹99.99/Box</span>
         </td>
-        <td style="padding: 12px 8px; font-size: 14px; color: #1e293b; text-align: center;">${quantity}</td>
+        <td style="padding: 12px 8px; font-size: 14px; color: #1e293b; text-align: center;">${boxes} Box(es)</td>
         <td style="padding: 12px 8px; font-size: 14px; color: #1e293b; text-align: right;">₹${price}</td>
       </tr>
     `;
-        itemsText += ` - ${paperType} (${thickness}, ${lamination}) x${quantity} (₹${price})\n`;
+        itemsText += ` - ${bottleSize} Water: ${boxes} Box(es) / ${quantity} Bottles (₹${price})\n`;
     });
     // Calculate total amount if available
-    const totalAmount = items.reduce((sum, item) => sum + (item.price || 0), 0);
+    const totalBoxes = Number(orderData.boxes || 1);
+    const totalAmount = Number(orderData.total_amount || orderData.totalAmount || ((totalBoxes * 100) - 0.01)).toFixed(2);
     // --- 1. SEND EMAIL NOTIFICATION (Nodemailer) ---
     const smtpUser = getCleanEnvVar("SMTP_USER");
     let smtpPass = getCleanEnvVar("SMTP_PASS");
@@ -116,6 +138,12 @@ exports.onNewOrderPlaced = (0, firestore_1.onDocumentCreated)({
     if (smtpHost.toLowerCase().includes("gmail.com") && smtpPass) {
         smtpPass = smtpPass.replace(/\s+/g, "");
     }
+    await logToFirestore("onNewOrderPlaced_smtp_config", "info", {
+        smtpUser,
+        smtpHost,
+        smtpPort,
+        hasPass: !!smtpPass,
+    });
     if (smtpUser && smtpPass) {
         const transporterOptions = {
             auth: {
@@ -204,7 +232,7 @@ exports.onNewOrderPlaced = (0, firestore_1.onDocumentCreated)({
 
             <!-- Call to Action -->
             <div style="text-align: center; margin-top: 40px;">
-              <a href="https://ais-pre-bdrkvby5m537r5f2bzb6t4-606335312188.asia-southeast1.run.app/#/admin" style="display: inline-block; background-color: #0f172a; color: #ffffff; padding: 14px 28px; font-size: 14px; font-weight: 700; text-decoration: none; border-radius: 12px; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.15); transition: background-color 0.2s;">
+              <a href="${process.env.APP_BASE_URL || 'https://mmsolution.vercel.app'}/#/admin" style="display: inline-block; background-color: #0f172a; color: #ffffff; padding: 14px 28px; font-size: 14px; font-weight: 700; text-decoration: none; border-radius: 12px; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.15); transition: background-color 0.2s;">
                 Open Admin Dashboard
               </a>
             </div>
@@ -222,13 +250,18 @@ exports.onNewOrderPlaced = (0, firestore_1.onDocumentCreated)({
                 from: `"Order Desk" <${smtpUser}>`,
                 to: ADMIN_EMAIL,
                 subject: `🚨 NEW ORDER RECEIVED: #${orderId} - ${restaurantName}`,
-                text: `New Order Alert! Order #${orderId} placed by ${customerName} (${restaurantName}).\n\nItems:\n${itemsText}\nRequired Delivery Date: ${requiredDate}\n\nManage this order at: https://ais-pre-bdrkvby5m537r5f2bzb6t4-606335312188.asia-southeast1.run.app/#/admin`,
+                text: `New Order Alert! Order #${orderId} placed by ${customerName} (${restaurantName}).\n\nItems:\n${itemsText}\nRequired Delivery Date: ${requiredDate}\n\nManage this order at: ${process.env.APP_BASE_URL || 'https://mmsolution.vercel.app'}/#/admin`,
                 html: emailHtml,
             });
-            logger.info(`Notification email successfully dispatched to ${ADMIN_EMAIL}`);
+            logger.info("Notification event");
+            await logToFirestore("admin_email_sent", "success", { to: ADMIN_EMAIL });
         }
         catch (emailErr) {
-            logger.error("Failed to dispatch email via Nodemailer:", emailErr);
+            logger.error("Notification error");
+            await logToFirestore("admin_email_failed", "error", {
+                error: emailErr instanceof Error ? emailErr.message : String(emailErr),
+                stack: emailErr instanceof Error ? emailErr.stack : undefined
+            });
         }
         // --- AUTOMATED CUSTOMER EMAIL CONFIRMATION ---
         if (customerEmail && customerEmail !== "N/A" && customerEmail.includes("@")) {
@@ -322,22 +355,28 @@ exports.onNewOrderPlaced = (0, firestore_1.onDocumentCreated)({
                     text: `Thank you for your order, ${customerName}!\n\nWe have received your order #${orderId} for ${restaurantName}.\n\nTotal Amount: ₹${totalAmount}\nRequired Delivery Date: ${requiredDate}\n\nOur team is reviewing it and will process it shortly.`,
                     html: userEmailHtml,
                 });
-                logger.info(`Customer confirmation email successfully dispatched to ${customerEmail}`);
+                logger.info("Notification event");
+                await logToFirestore("customer_email_sent", "success", { to: customerEmail });
             }
             catch (custEmailErr) {
-                logger.error(`Failed to dispatch confirmation email to customer (${customerEmail}):`, custEmailErr);
+                logger.error("Notification error");
+                await logToFirestore("customer_email_failed", "error", {
+                    to: customerEmail,
+                    error: custEmailErr instanceof Error ? custEmailErr.message : String(custEmailErr)
+                });
             }
         }
         else {
-            logger.info(`Skipping customer confirmation email: Customer email is missing or invalid (${customerEmail})`);
+            logger.info("Notification event");
+            await logToFirestore("customer_email_skipped", "info", { reason: "Missing or invalid customer email address", customerEmail });
         }
     }
     else {
-        logger.warn("SMTP credentials (SMTP_USER/SMTP_PASS) are not configured. Skipping active email dispatch. Email content mock logs:", {
-            to: ADMIN_EMAIL,
-            subject: `🚨 NEW ORDER RECEIVED: #${orderId}`,
-            customer: customerName,
-            restaurant: restaurantName,
+        logger.warn("Notification channel not configured");
+        await logToFirestore("onNewOrderPlaced_smtp_skipped", "error", {
+            reason: "Missing SMTP_USER or SMTP_PASS environment variables",
+            smtpUser: !!smtpUser,
+            smtpPass: !!smtpPass
         });
     }
     // --- 2. SEND SMS NOTIFICATION (Twilio) ---
@@ -348,22 +387,19 @@ exports.onNewOrderPlaced = (0, firestore_1.onDocumentCreated)({
         const client = (0, twilio_1.default)(twilioSid, twilioAuthToken);
         const smsMessageBody = `🚨 NEW ORDER ALERT! #${orderId}\nBusiness: ${restaurantName}\nOwner: ${customerName}\nPhone: ${customerPhone}\nItems Qty: ${items.length} types\nTotal: ₹${totalAmount}\nRequired: ${requiredDate}`;
         try {
-            const message = await client.messages.create({
+            await client.messages.create({
                 body: smsMessageBody,
                 from: twilioFrom,
                 to: ADMIN_PHONE,
             });
-            logger.info(`SMS successfully sent to Admin (${ADMIN_PHONE}) with Twilio SID: ${message.sid}`);
+            logger.info("Notification event");
         }
         catch (smsErr) {
-            logger.error("Failed to dispatch SMS alert via Twilio SDK:", smsErr);
+            logger.error("Notification error");
         }
     }
     else {
-        logger.warn("Twilio credentials (TWILIO_ACCOUNT_SID/TWILIO_AUTH_TOKEN/TWILIO_FROM_NUMBER) are not configured. Skipping active SMS dispatch. SMS body mock logs:", {
-            to: ADMIN_PHONE,
-            body: `🚨 NEW ORDER ALERT! #${orderId}\nBusiness: ${restaurantName}\nOwner: ${customerName}\nPhone: ${customerPhone}\nTotal: ₹${totalAmount}`
-        });
+        logger.warn("Notification channel not configured");
     }
     // --- 3. SEND TELEGRAM BOT NOTIFICATION (100% Free Instant Mobile Alerts) ---
     const telegramBotToken = getCleanEnvVar("TELEGRAM_BOT_TOKEN");
@@ -388,7 +424,7 @@ exports.onNewOrderPlaced = (0, firestore_1.onDocumentCreated)({
 ${escapeHtml(itemsText)}
 <b>Total Amount:</b> ₹${totalAmount}
 
-<a href="https://ais-pre-bdrkvby5m537r5f2bzb6t4-606335312188.asia-southeast1.run.app/#/admin">Open Admin Dashboard</a>`;
+<a href="${process.env.APP_BASE_URL || 'https://mmsolution.vercel.app'}/#/admin">Open Admin Dashboard</a>`;
         try {
             const response = await fetch(`https://api.telegram.org/bot${telegramBotToken}/sendMessage`, {
                 method: "POST",
@@ -400,15 +436,15 @@ ${escapeHtml(itemsText)}
                 }),
             });
             if (response.ok) {
-                logger.info(`Telegram notification successfully dispatched to chat ID ${telegramChatId}`);
+                logger.info("Notification event");
             }
             else {
-                const errorText = await response.text();
-                logger.error(`Telegram API responded with error: ${errorText}`);
+                await response.text();
+                logger.error("Notification error");
             }
         }
         catch (telegramErr) {
-            logger.error("Failed to dispatch Telegram notification:", telegramErr);
+            logger.error("Notification error");
         }
     }
     else {
@@ -446,7 +482,7 @@ ${escapeHtml(itemsText)}
                             type: 2,
                             style: 5,
                             label: "Open Admin Dashboard",
-                            url: "https://ais-pre-bdrkvby5m537r5f2bzb6t4-606335312188.asia-southeast1.run.app/#/admin"
+                            url: `${process.env.APP_BASE_URL || 'https://mmsolution.vercel.app'}/#/admin`
                         }
                     ]
                 }
@@ -462,12 +498,12 @@ ${escapeHtml(itemsText)}
                 logger.info("Discord Webhook notification successfully dispatched");
             }
             else {
-                const errorText = await response.text();
-                logger.error(`Discord Webhook responded with error: ${errorText}`);
+                await response.text();
+                logger.error("Notification error");
             }
         }
         catch (discordErr) {
-            logger.error("Failed to dispatch Discord Webhook notification:", discordErr);
+            logger.error("Notification error");
         }
     }
     else {
@@ -478,7 +514,7 @@ ${escapeHtml(itemsText)}
  * Triggered when an order's status is updated in Firestore.
  * Dispatches an Email notification and/or a Telegram status update to the customer.
  */
-exports.onOrderStatusUpdated = (0, firestore_1.onDocumentUpdated)({
+exports.onOrderStatusUpdated = (0, firestore_2.onDocumentUpdated)({
     document: "orders/{orderId}",
     database: "ai-studio-742678d4-628e-4657-bab6-bb2038a4edc5"
 }, async (event) => {
@@ -494,9 +530,8 @@ exports.onOrderStatusUpdated = (0, firestore_1.onDocumentUpdated)({
     if (beforeData.status === afterData.status) {
         return;
     }
-    const oldStatus = beforeData.status;
     const newStatus = afterData.status;
-    logger.info(`OrderStatusUpdated trigger for order ${orderId}: ${oldStatus} -> ${newStatus}`);
+    logger.info("Notification event");
     const customerDetails = afterData.customer_details || {};
     const customerName = customerDetails.name || "Customer";
     const customerEmail = customerDetails.email || customerDetails.login_email || "";
@@ -508,7 +543,7 @@ exports.onOrderStatusUpdated = (0, firestore_1.onDocumentUpdated)({
     const userId = afterData.user_id;
     if (userId) {
         try {
-            const userDoc = await admin.firestore().collection("users").doc(userId).get();
+            const userDoc = await (0, firestore_1.getFirestore)("ai-studio-742678d4-628e-4657-bab6-bb2038a4edc5").collection("users").doc(userId).get();
             if (userDoc.exists) {
                 const userData = userDoc.data() || {};
                 telegramNotificationsEnabled = !!userData.telegram_notifications;
@@ -517,7 +552,7 @@ exports.onOrderStatusUpdated = (0, firestore_1.onDocumentUpdated)({
             }
         }
         catch (dbErr) {
-            logger.error(`Failed to fetch user profile for userId ${userId}:`, dbErr);
+            logger.error("Notification error");
         }
     }
     // Determine if we should send based on customer's preference for Shipped / Delivered status updates
@@ -566,7 +601,7 @@ exports.onOrderStatusUpdated = (0, firestore_1.onDocumentUpdated)({
         }
         const transporter = nodemailer.createTransport(transporterOptions);
         const emailSubject = `Order #${afterData.order_id || orderId} Update - MM Solution`;
-        const emailText = `Hello ${customerName},\n\nYour order #${afterData.order_id || orderId} for ${restaurantName} ${statusDesc}\n\nTrack your orders here: https://ais-pre-bdrkvby5m537r5f2bzb6t4-606335312188.asia-southeast1.run.app/#/my-orders\n\nThank you,\nMM Solution Team`;
+        const emailText = `Hello ${customerName},\n\nYour order #${afterData.order_id || orderId} for ${restaurantName} ${statusDesc}\n\nTrack your orders here: ${process.env.APP_BASE_URL || 'https://mmsolution.vercel.app'}/#/my-orders\n\nThank you,\nMM Solution Team`;
         const emailHtml = `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; padding: 40px 20px; color: #0f172a;">
         <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 24px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.05);">
@@ -592,7 +627,7 @@ exports.onOrderStatusUpdated = (0, firestore_1.onDocumentUpdated)({
               You can view and track this order in your account dashboard.
             </p>
             <div style="text-align: center; margin-top: 20px;">
-              <a href="https://ais-pre-bdrkvby5m537r5f2bzb6t4-606335312188.asia-southeast1.run.app/#/my-orders" style="display: inline-block; background-color: #2563eb; color: #ffffff; padding: 12px 24px; font-size: 14px; font-weight: 700; text-decoration: none; border-radius: 10px; box-shadow: 0 4px 10px rgba(37, 99, 235, 0.15);">
+              <a href="${process.env.APP_BASE_URL || 'https://mmsolution.vercel.app'}/#/my-orders" style="display: inline-block; background-color: #2563eb; color: #ffffff; padding: 12px 24px; font-size: 14px; font-weight: 700; text-decoration: none; border-radius: 10px; box-shadow: 0 4px 10px rgba(37, 99, 235, 0.15);">
                 View My Orders
               </a>
             </div>
@@ -611,15 +646,21 @@ exports.onOrderStatusUpdated = (0, firestore_1.onDocumentUpdated)({
                 text: emailText,
                 html: emailHtml,
             });
-            logger.info(`Status update email successfully dispatched to customer ${customerEmail}`);
+            logger.info("Notification event");
+            await logToFirestore("status_update_email_sent", "success", { to: customerEmail, status: newStatus });
         }
         catch (emailErr) {
-            logger.error(`Failed to dispatch status email to ${customerEmail}:`, emailErr);
+            logger.error("Notification error");
+            await logToFirestore("status_update_email_failed", "error", {
+                to: customerEmail,
+                status: newStatus,
+                error: emailErr instanceof Error ? emailErr.message : String(emailErr)
+            });
         }
     }
     // --- Telegram Dispatch to Customer (if enabled) ---
-    const telegramBotToken = getCleanEnvVar("TELEGRAM_BOT_TOKEN", "8841740810:AAER7V95Cl5AWZYIRKVLrUPQ3k36O3X-ZMk");
-    const targetChatId = sendTelegram ? (userTelegramChatId || "5744020948") : "";
+    const telegramBotToken = getCleanEnvVar("TELEGRAM_BOT_TOKEN");
+    const targetChatId = sendTelegram ? (userTelegramChatId) : "";
     if (targetChatId && telegramBotToken) {
         const escapeHtml = (str) => {
             return (str || '')
@@ -635,7 +676,7 @@ exports.onOrderStatusUpdated = (0, firestore_1.onDocumentUpdated)({
 <b>New Status:</b> <code>${newStatus}</code>
 <b>Update:</b> ${statusDesc}
 
-<a href="https://ais-pre-bdrkvby5m537r5f2bzb6t4-606335312188.asia-southeast1.run.app/#/my-orders">Track Order on MM Solution</a>`;
+<a href="${process.env.APP_BASE_URL || 'https://mmsolution.vercel.app'}/#/my-orders">Track Order on MM Solution</a>`;
         try {
             const response = await fetch(`https://api.telegram.org/bot${telegramBotToken}/sendMessage`, {
                 method: "POST",
@@ -647,19 +688,41 @@ exports.onOrderStatusUpdated = (0, firestore_1.onDocumentUpdated)({
                 }),
             });
             if (response.ok) {
-                logger.info(`Telegram status update notification successfully dispatched to chat ID ${targetChatId}`);
+                logger.info("Notification event");
             }
             else {
-                const errorText = await response.text();
-                logger.error(`Telegram API status update responded with error: ${errorText}`);
+                await response.text();
+                logger.error("Notification error");
             }
         }
         catch (telegramErr) {
-            logger.error("Failed to dispatch status update Telegram notification to customer:", telegramErr);
+            logger.error("Notification error");
         }
     }
     else {
-        logger.info(`Skipping Telegram notification. Enabled: ${telegramNotificationsEnabled}, ChatID: ${targetChatId}`);
+        logger.info("Notification event");
     }
+});
+exports.statementBills = (0, https_1.onCall)(request => {
+    if (request.auth?.token.admin !== true || !request.auth.token.email_verified) {
+        throw new https_1.HttpsError("permission-denied", "Administrator required");
+    }
+    return require("../statementBills.json");
+});
+var commerce_1 = require("./commerce");
+Object.defineProperty(exports, "submitOrder", { enumerable: true, get: function () { return commerce_1.submitOrder; } });
+Object.defineProperty(exports, "contactSupport", { enumerable: true, get: function () { return commerce_1.contactSupport; } });
+Object.defineProperty(exports, "rateOrder", { enumerable: true, get: function () { return commerce_1.rateOrder; } });
+const firestore_3 = require("firebase-functions/v2/firestore");
+exports.recordChange = (0, firestore_3.onDocumentWrittenWithAuthContext)({
+    document: "{entity}/{key}", database: "ai-studio-742678d4-628e-4657-bab6-bb2038a4edc5"
+}, async (event) => {
+    const { entity, key } = event.params;
+    if (!["products", "orders", "blocked_users", "our_work_photos"].includes(entity))
+        return;
+    await (0, firestore_1.getFirestore)("ai-studio-742678d4-628e-4657-bab6-bb2038a4edc5").collection("audit_logs").doc(event.id).set({
+        entity, key: entity === "blocked_users" ? null : key, actor: event.authId || event.authType, at: event.time,
+        action: !event.data?.before.exists ? "create" : event.data.after.exists ? "update" : "delete"
+    });
 });
 //# sourceMappingURL=index.js.map

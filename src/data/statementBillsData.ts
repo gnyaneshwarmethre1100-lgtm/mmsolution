@@ -1,11 +1,15 @@
 import { StatementBill, Order } from '../types';
 import { BOTTLES_PER_BOX } from '../lib/statementPricing';
-import rawStatementBills from './statementBills.json';
+import {getFunctions,httpsCallable} from "firebase/functions";
 
 export const STATEMENT_PERIOD_SEPT_OCT_2026 = '2026-09-03_2026-10-30';
 export const STATEMENT_PERIOD_AUG_SEPT_2026 = '2026-08-27_2026-09-02';
 
-export const STATEMENT_BILLS: StatementBill[] = rawStatementBills as StatementBill[];
+export const STATEMENT_BILLS: StatementBill[] = [];
+export async function loadBills(){
+  const result = await httpsCallable<void,StatementBill[]>(getFunctions(),"statementBills")()
+  STATEMENT_BILLS.splice(0,STATEMENT_BILLS.length,...result.data)
+}
 
 /**
  * Calculates box count from a credited amount using the N*100 - 0.01 pricing rule:

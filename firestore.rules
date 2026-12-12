@@ -1,61 +1,53 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    function isValidDocId(docId) {
-      return docId is string && docId.size() > 0 && docId.size() <= 128;
+    function verified() {
+      return request.auth != null && request.auth.token.email_verified == true;
     }
-
-    function isNonEmptyMap() {
-      return request.resource.data is map && request.resource.data.keys().size() > 0;
+    function admin() {
+      return verified() && request.auth.token.get('admin', false) == true;
     }
-
-    function isBlockedUser(userId) {
-      return userId is string &&
-             userId.size() > 0 &&
-             (exists(/databases/$(database)/documents/blocked_users/$(userId)) ||
-              (exists(/databases/$(database)/documents/users/$(userId)) && 
-               get(/databases/$(database)/documents/users/$(userId)).data.is_blocked == true));
+    function owner(email) {
+      return verified() && request.auth.token.email.lower() == email;
     }
-
-    // Orders collection: Validate order structure and block restricted users
-    match /orders/{orderId} {
+    match /orders/{id} {
+      allow read: if admin() || owner(resource.data.user_id);
+      // Creation, totals and inventory are handled in submitOrder.
+      allow update: if admin() && request.resource.data.diff(resource.data).affectedKeys()
+        .hasOnly(['status','tracking','updated_at']) &&
+        request.resource.data.status in ['Pending','Processing','Label-Approval-Pending','Printing','Shipped','Delivered','Cancelled'];
+    }
+    match /products/{id} {
       allow read: if true;
-      allow create, update: if isValidDocId(orderId) &&
-                               isNonEmptyMap() &&
-                               (!('user_id' in request.resource.data) ||
-                                request.resource.data.user_id == null ||
-                                !isBlockedUser(request.resource.data.user_id));
-      allow delete: if isValidDocId(orderId);
+      allow create,update: if admin() && id in ['500ml','1L'] && request.resource.data.available is bool
+        && (!('stock' in request.resource.data) || (request.resource.data.stock is int && request.resource.data.stock >= 0));
     }
-
-    // Blocked users directory & logs
-    match /blocked_users/{identifier} {
-      allow read: if true;
-      allow create, update: if isValidDocId(identifier) && isNonEmptyMap();
-      allow delete: if isValidDocId(identifier);
+    match /users/{email} {
+      function fields(){return ['id','email','role','name','phone','restaurant_name','address_line','pincode','created_at','avatar'];}
+      function profile(){return owner(email) && request.resource.data.email == email && request.resource.data.id == email && request.resource.data.role == 'customer';}
+      allow read: if admin() || owner(email);
+      allow create: if admin() || (profile() && request.resource.data.keys().hasOnly(fields()));
+      allow update: if admin() || (profile() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields()));
+      allow delete: if admin();
     }
-
-    // Unblock requests submitted by blocked customers
-    match /unblock_requests/{requestId} {
-      allow read: if true;
-      allow create, update: if isValidDocId(requestId) && isNonEmptyMap();
-      allow delete: if isValidDocId(requestId);
+    match /baskets/{uid} {
+      allow read,write: if verified() && request.auth.uid == uid;
     }
-
-    // Users directory and profile documents
-    match /users/{userId} {
-      allow read: if true;
-      allow create, update: if isValidDocId(userId) && isNonEmptyMap();
-      allow delete: if isValidDocId(userId);
+    match /unblock_requests/{id} {
+      allow create: if owner(request.resource.data.user_email) && request.resource.data.status == 'pending';
+      allow read,update,delete: if admin();
     }
-
-    // General collections (notifications, admin_sessions, our_work_photos, function_logs)
-    match /{collectionName}/{docId} {
+    match /our_work_photos/{id} {
       allow read: if true;
-      allow create, update: if isValidDocId(docId) && isNonEmptyMap();
-      allow delete: if isValidDocId(docId);
+      allow write: if admin();
+    }
+    match /system_config/app_version {
+      allow read: if true;
+      allow write: if admin();
+    }
+    match /blocked_users/{id} {allow read,write: if admin();}
+    match /{collection}/{id} {
+      allow read: if admin() && collection in ['function_logs','notifications','inventory_records','contact_messages','audit_logs','payments'];
     }
   }
 }
-
