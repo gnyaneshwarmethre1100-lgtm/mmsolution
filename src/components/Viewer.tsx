@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { bottle } from './water/bottle';
 import * as T from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { gsap } from 'gsap';
@@ -73,100 +74,110 @@ export default function Viewer({ size }: { size: string }) {
     scene.add(body);
     body.rotation.z = -0.13;
     body.scale.x = body.scale.z = size === '1L' ? 1.14 : 1;
-    const plastic = new T.MeshPhysicalMaterial({
-      color: 0x62b9ee,
-      roughness: 0.085,
-      transmission: 0.48,
-      thickness: 1.25,
-      ior: 1.38,
-      clearcoat: 1,
-      envMapIntensity: 1.1,
-    });
-    const cap = new T.MeshStandardMaterial({ color, roughness: 0.35 });
-    function add(g: T.BufferGeometry, m: T.Material, y = 0) {
-      const mesh = new T.Mesh(g, m);
-      mesh.position.y = y;
-      body.add(mesh);
-      return mesh;
+    let disposed = false;
+    let reference: T.Texture | undefined;
+    let map: T.Texture | undefined;
+    if (size === '500ml') {
+      reference = new T.TextureLoader().load('/alpine.webp', draw);
+      const alpine = bottle(reference, color);
+      alpine.scale.setScalar(0.71);
+      body.add(alpine);
+    } else {
+      const plastic = new T.MeshPhysicalMaterial({
+        color: 0x62b9ee,
+        roughness: 0.085,
+        transmission: 0.48,
+        thickness: 1.25,
+        ior: 1.38,
+        clearcoat: 1,
+        envMapIntensity: 1.1,
+      });
+      const cap = new T.MeshStandardMaterial({ color, roughness: 0.35 });
+      function add(g: T.BufferGeometry, m: T.Material, y = 0) {
+        const mesh = new T.Mesh(g, m);
+        mesh.position.y = y;
+        body.add(mesh);
+        return mesh;
+      }
+      const profile = [
+        [0.01, -2.05],
+        [0.47, -2.13],
+        [0.55, -2.27],
+        [0.68, -2.26],
+        [0.75, -2.1],
+      ];
+      for (let i = 0; i < 6; i++) {
+        const y = -2 + i * 0.19;
+        profile.push([0.76, y], [0.76, y + 0.07], [0.708, y + 0.12], [0.756, y + 0.17]);
+      }
+      profile.push(
+        [0.748, -0.8],
+        [0.748, 0.86],
+        [0.76, 0.91],
+        [0.71, 0.98],
+        [0.76, 1.04],
+        [0.755, 1.16],
+        [0.7, 1.2],
+        [0.74, 1.25],
+        [0.69, 1.45],
+        [0.56, 1.61],
+        [0.32, 1.81],
+        [0.28, 1.94],
+        [0.36, 1.95],
+        [0.36, 2],
+        [0.28, 2.02],
+        [0.28, 2.18],
+      );
+      add(
+        new T.LatheGeometry(
+          profile.map(([r, y]) => new T.Vector2(r, y)),
+          96,
+        ),
+        plastic,
+      );
+      map = label(size);
+      add(
+        new T.CylinderGeometry(0.755, 0.755, 1.65, 96, 1, true),
+        new T.MeshStandardMaterial({ map, roughness: 0.38 }),
+        0.02,
+      );
+      add(new T.CylinderGeometry(0.32, 0.325, 0.35, 80), cap, 2.25);
+      add(new T.CylinderGeometry(0.32, 0.32, 0.06, 80), cap, 2.03);
+      const matrix = new T.Object3D();
+      const ribs = new T.InstancedMesh(new T.BoxGeometry(0.013, 0.3, 0.016), cap, 84);
+      for (let i = 0; i < 84; i++) {
+        const a = (i * Math.PI) / 42;
+        matrix.position.set(0.323 * Math.sin(a), 2.25, 0.323 * Math.cos(a));
+        matrix.rotation.y = a;
+        matrix.updateMatrix();
+        ribs.setMatrixAt(i, matrix.matrix);
+      }
+      body.add(ribs);
+      const drops = new T.InstancedMesh(
+        new T.SphereGeometry(1, 10, 7),
+        new T.MeshPhysicalMaterial({
+          color: 0xdaf5ff,
+          roughness: 0.07,
+          metalness: 0.65,
+          transparent: true,
+          opacity: 0.62,
+        }),
+        300,
+      );
+      for (let i = 0; i < 300; i++) {
+        const a = i * 2.4,
+          y = Math.random() * 3.25 - 2.04,
+          r = 0.006 + 0.023 * Math.random() ** 3;
+        matrix.position.set(0.756 * Math.sin(a), y, 0.756 * Math.cos(a));
+        matrix.rotation.y = a;
+        matrix.scale.set(r, r * 1.2, r * 0.56);
+        matrix.updateMatrix();
+        drops.setMatrixAt(i, matrix.matrix);
+      }
+      body.add(drops);
     }
-    const profile = [
-      [0.01, -2.05],
-      [0.47, -2.13],
-      [0.55, -2.27],
-      [0.68, -2.26],
-      [0.75, -2.1],
-    ];
-    for (let i = 0; i < 6; i++) {
-      const y = -2 + i * 0.19;
-      profile.push([0.76, y], [0.76, y + 0.07], [0.708, y + 0.12], [0.756, y + 0.17]);
-    }
-    profile.push(
-      [0.748, -0.8],
-      [0.748, 0.86],
-      [0.76, 0.91],
-      [0.71, 0.98],
-      [0.76, 1.04],
-      [0.755, 1.16],
-      [0.7, 1.2],
-      [0.74, 1.25],
-      [0.69, 1.45],
-      [0.56, 1.61],
-      [0.32, 1.81],
-      [0.28, 1.94],
-      [0.36, 1.95],
-      [0.36, 2],
-      [0.28, 2.02],
-      [0.28, 2.18],
-    );
-    add(
-      new T.LatheGeometry(
-        profile.map(([r, y]) => new T.Vector2(r, y)),
-        96,
-      ),
-      plastic,
-    );
-    const map = label(size);
-    add(
-      new T.CylinderGeometry(0.755, 0.755, 1.65, 96, 1, true),
-      new T.MeshStandardMaterial({ map, roughness: 0.38 }),
-      0.02,
-    );
-    add(new T.CylinderGeometry(0.32, 0.325, 0.35, 80), cap, 2.25);
-    add(new T.CylinderGeometry(0.32, 0.32, 0.06, 80), cap, 2.03);
-    const matrix = new T.Object3D();
-    const ribs = new T.InstancedMesh(new T.BoxGeometry(0.013, 0.3, 0.016), cap, 84);
-    for (let i = 0; i < 84; i++) {
-      const a = (i * Math.PI) / 42;
-      matrix.position.set(0.323 * Math.sin(a), 2.25, 0.323 * Math.cos(a));
-      matrix.rotation.y = a;
-      matrix.updateMatrix();
-      ribs.setMatrixAt(i, matrix.matrix);
-    }
-    body.add(ribs);
-    const drops = new T.InstancedMesh(
-      new T.SphereGeometry(1, 10, 7),
-      new T.MeshPhysicalMaterial({
-        color: 0xdaf5ff,
-        roughness: 0.07,
-        metalness: 0.65,
-        transparent: true,
-        opacity: 0.62,
-      }),
-      300,
-    );
-    for (let i = 0; i < 300; i++) {
-      const a = i * 2.4,
-        y = Math.random() * 3.25 - 2.04,
-        r = 0.006 + 0.023 * Math.random() ** 3;
-      matrix.position.set(0.756 * Math.sin(a), y, 0.756 * Math.cos(a));
-      matrix.rotation.y = a;
-      matrix.scale.set(r, r * 1.2, r * 0.56);
-      matrix.updateMatrix();
-      drops.setMatrixAt(i, matrix.matrix);
-    }
-    body.add(drops);
     function draw() {
-      renderer.render(scene, camera);
+      if (!disposed) renderer.render(scene, camera);
     }
     const resize = new ResizeObserver(() => {
       const { clientWidth: w, clientHeight: h } = canvas;
@@ -199,6 +210,7 @@ export default function Viewer({ size }: { size: string }) {
       }
     };
     return () => {
+      disposed = true;
       intro?.kill();
       resize.disconnect();
       canvas.onpointermove = canvas.onpointerdown = canvas.onkeydown = null;
@@ -209,7 +221,8 @@ export default function Viewer({ size }: { size: string }) {
         }
         if (obj instanceof T.InstancedMesh) obj.dispose();
       });
-      map.dispose();
+      reference?.dispose();
+      map?.dispose();
       env.dispose();
       renderer.dispose();
     };

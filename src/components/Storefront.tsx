@@ -1,7 +1,17 @@
-import { lazy, Suspense, useState, useRef, useEffect } from 'react';
-import { ArrowRight, Box, Package, Truck, Tags, Rotate3D, X } from 'lucide-react';
-import { motion, useReducedMotion } from 'motion/react';
-import { Link } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useState, useRef } from 'react';
+import {
+  ArrowRight,
+  Box,
+  Package,
+  Truck,
+  PenTool,
+  ArrowDown,
+  ShieldCheck,
+  Rotate3D,
+  X,
+} from 'lucide-react';
+import { useReducedMotion } from 'motion/react';
+
 import { useStore } from '../store/useStore';
 import { useCart } from '../store/cart';
 import { useProducts } from '../lib/products';
@@ -78,68 +88,143 @@ export function QuickView({
     </>
   );
 }
+// Play once per document load, never on a return trip from the cart or a deep link.
+let firstVisit = location.pathname === '/' && !location.hash;
 export default function Storefront() {
   const en = useStore((s) => s.language) === 'en';
   const reduce = useReducedMotion();
   const section = useRef<HTMLElement>(null);
+  const [opening, setOpening] = useState(() => firstVisit && !reduce && scrollY === 0);
+  const finish = useRef<() => void>(() => {});
+  const skip = () => {
+    finish.current();
+    setOpening(false);
+  };
   useEffect(() => {
-    if (reduce) return;
-    const scroll = () =>
-      section.current?.style.setProperty('--parallax', String(1 + Math.min(scrollY / 12000, 0.055)));
-    window.addEventListener('scroll', scroll, { passive: true });
-    return () => window.removeEventListener('scroll', scroll);
+    const track = section.current!;
+    let unmount: (() => void) | undefined;
+    let cancelled = false;
+    const play = opening && !reduce;
+    if (reduce) setOpening(false);
+    let skipped = false;
+    const complete = () => {
+      clearTimeout(timeout);
+      skipped = true;
+      if (!cancelled) setOpening(false);
+    };
+    finish.current = complete;
+    // Don't block navigation if the WebGL chunk or texture is slow to arrive.
+    const timeout = window.setTimeout(() => finish.current(), 6500);
+    const claimVisit = window.setTimeout(() => { firstVisit = false; }, 0);
+    import('./water/mount')
+      .then(({ mount }) => {
+        if (cancelled) return;
+        const controller = mount(track, !!reduce, play && !skipped, complete);
+        unmount = controller.dispose;
+        finish.current = controller.skip;
+      })
+      .catch(complete);
+    return () => {
+      cancelled = true;
+      clearTimeout(timeout);
+      clearTimeout(claimVisit);
+      unmount?.();
+    };
   }, [reduce]);
+  const [kicker, title, accent, detail] = en
+    ? [
+        'Pure packaged drinking water',
+        'Your brand.',
+        'Our water.',
+        'Custom-labeled drinking water for hotels, restaurants and events across Karnataka.',
+      ]
+    : [
+        'ಶುದ್ಧ ಕುಡಿಯುವ ನೀರು',
+        'ನಿಮ್ಮ ಬ್ರ್ಯಾಂಡ್.',
+        'ನಮ್ಮ ನೀರು.',
+        'ಕರ್ನಾಟಕದಾದ್ಯಂತ ಹೋಟೆಲ್‌ಗಳು, ರೆಸ್ಟೋರೆಂಟ್‌ಗಳು ಮತ್ತು ಸಮಾರಂಭಗಳಿಗೆ ಕಸ್ಟಮ್ ಲೇಬಲ್ ನೀರು.',
+      ];
+  const benefits = [
+    [
+      PenTool,
+      en ? 'Custom labels' : 'ಕಸ್ಟಮ್ ಲೇಬಲ್',
+      en ? 'Your logo and design' : 'ನಿಮ್ಮ ಲೋಗೋ ಮತ್ತು ವಿನ್ಯಾಸ',
+    ],
+    [
+      Package,
+      en ? 'Low minimum' : 'ಕನಿಷ್ಠ ಆರ್ಡರ್',
+      en ? 'Just 12 bottles per box' : 'ಪ್ರತಿ ಬಾಕ್ಸ್‌ಗೆ 12 ಬಾಟಲಿ',
+    ],
+    [
+      Truck,
+      en ? 'Statewide delivery' : 'ರಾಜ್ಯಾದ್ಯಂತ ವಿತರಣೆ',
+      en ? 'Across Karnataka' : 'ಕರ್ನಾಟಕದಾದ್ಯಂತ',
+    ],
+    [
+      ShieldCheck,
+      en ? 'Quality assured' : 'ಗುಣಮಟ್ಟದ ಭರವಸೆ',
+      en ? 'Multi-stage purification' : 'ಬಹು ಹಂತದ ಶುದ್ಧೀಕರಣ',
+    ],
+  ] as const;
   return (
     <>
-      <section className="water-hero" ref={section}>
-        <motion.div
-          className="water-copy"
-          initial={reduce ? false : { opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-        >
-          <div className="water-kicker">{en ? 'Premium bottled water' : 'ಪ್ರೀಮಿಯಂ ಕುಡಿಯುವ ನೀರು'}</div>
-          <h1>
-            {en ? 'HYDRATION,' : 'ಶುದ್ಧ ನೀರು.'}
-            <br />
-            <em>{en ? 'REDEFINED.' : 'ನಿಮ್ಮ ಬ್ರ್ಯಾಂಡ್.'}</em>
-          </h1>
-          <p>
-            {en
-              ? 'Discover premium hydration products designed for your everyday lifestyle.'
-              : 'ನಿಮ್ಮ ದೈನಂದಿನ ಜೀವನಶೈಲಿಗಾಗಿ ಪ್ರೀಮಿಯಂ ಕುಡಿಯುವ ನೀರು.'}
-          </p>
-          <div className="water-actions">
-            <button
-              className="water-button"
-              onClick={() => document.querySelector('#collection')?.scrollIntoView()}
-            >
-              {en ? 'Explore Collection' : 'ಸಂಗ್ರಹ ನೋಡಿ'}
-              <ArrowRight size={19} />
-            </button>
-            <Link className="water-outline" to="/shop">
-              {en ? 'Shop Now' : 'ಈಗ ಖರೀದಿಸಿ'}
-            </Link>
+      <section className="water-track" data-opening={opening || undefined} ref={section} aria-label={kicker}>
+        <div className="water-hero">
+          <canvas aria-hidden="true" />
+          {opening && (
+            <>
+              <div className="opening-drop" aria-hidden="true"><img src="/drop.svg" alt="" /></div>
+              <button className="skip-opening" onClick={skip}>
+                {en ? 'Skip intro' : 'ಮುಂದುವರಿಸಿ'} <ArrowRight size={16} />
+              </button>
+            </>
+          )}
+          <div className="water-copy">
+            <div aria-live="polite">
+              <div className="headline">
+                <div className="water-kicker">{kicker}</div>
+                <div className="water-tagline" aria-hidden="true">{title} <em>{accent}</em></div>
+                <h1>
+                  {title}
+                  <br />
+                  <em>{accent}</em>
+                </h1>
+                <p>{detail}</p>
+              </div>
+            </div>
+            <div className="water-actions">
+              <a className="water-button" href="#collection">
+                {en ? 'Shop bottles' : 'ಖರೀದಿಸಿ'}
+                <ArrowRight size={19} />
+              </a>
+              <a className="water-outline" href="#sizes-section">
+                <PenTool size={18} />
+                {en ? 'Customize label' : 'ಲೇಬಲ್ ವಿನ್ಯಾಸ'}
+              </a>
+            </div>
           </div>
-        </motion.div>
-        <QuickView hero />
-        <small className="water-concept">500 ml · Concept render</small>
+          <QuickView hero />
+          <button
+            className="scroll-cue"
+            onClick={() => {
+              const track = section.current!;
+              const end = track.offsetHeight - track.firstElementChild!.clientHeight;
+              const header = document.querySelector('header')!.offsetHeight;
+              const top = track.getBoundingClientRect().top + scrollY - header;
+              window.scrollTo({ top: scrollY >= top + end - 2 ? top : top + end, behavior: 'smooth' });
+            }}
+          >
+            <ArrowDown size={18} /> {en ? 'Scroll to explore' : 'ಸ್ಕ್ರೋಲ್ ಮಾಡಿ'}
+          </button>
+        </div>
       </section>
       <div className="water-strip">
-        {[
-          [Tags, en ? 'Custom labels' : 'ಕಸ್ಟಮ್ ಲೇಬಲ್', en ? 'Designed for your brand' : 'ನಿಮ್ಮ ಬ್ರ್ಯಾಂಡ್‌ಗಾಗಿ'],
-          [Package, en ? 'Bulk orders' : 'ಬೃಹತ್ ಆರ್ಡರ್', en ? 'Starting at one box' : 'ಒಂದು ಬಾಕ್ಸ್‌ನಿಂದ'],
-          [
-            Truck,
-            en ? 'Karnataka delivery' : 'ಕರ್ನಾಟಕದಲ್ಲಿ ವಿತರಣೆ',
-            en ? 'Direct to your business' : 'ನಿಮ್ಮ ವಿಳಾಸಕ್ಕೆ',
-          ],
-        ].map(([Icon, title, desc]: any) => (
-          <div key={title}>
-            <Icon size={32} strokeWidth={1.6} />
+        {benefits.map(([Icon, name, caption]) => (
+          <div key={name}>
+            <Icon strokeWidth={1.65} />
             <div>
-              <strong>{title}</strong>
-              <small>{desc}</small>
+              <strong>{name}</strong>
+              <small>{caption}</small>
             </div>
           </div>
         ))}

@@ -1,19 +1,13 @@
 import Catalog from "./Catalog"
 import Storefront from "../components/Storefront";
-import React, { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { 
-  ArrowRight, Droplets, ShieldCheck, Truck, Phone, Instagram, 
-  MessageSquare, Sparkles, Award, MapPin, QrCode, Check, 
-  ChevronRight, UploadCloud, Info, Eye, Layers, Heart, X
-} from 'lucide-react';
+import { ArrowRight, ShieldCheck, Phone, Instagram, MessageSquare, Sparkles, ChevronRight, Eye, Layers, X } from 'lucide-react';
 import { BottleMockup } from '../components/BottleMockup';
-import { TransparentBottlesPhoto } from '../components/TransparentBottlesPhoto';
-import { LABEL_THEMES, LabelDesign, LabelTheme } from '../components/LabelDesign';
-import { SampleRestaurantLabel } from '../components/SampleRestaurantLabel';
+import { LABEL_THEMES } from '../components/LabelDesign';
 import { useStore } from '../store/useStore';
-import { isGuestUser, guardOrderAction } from '../lib/authGuard';
+import { guardOrderAction } from '../lib/authGuard';
 
 export default function Home() {
   const navigate = useNavigate();
@@ -218,25 +212,8 @@ export default function Home() {
     }
   }[language];
 
-  // Interactive Live Designer State
-  const [designerName, setDesignerName] = useState('YOUR RESTAURANT NAME');
-  const [designerLogo, setDesignerLogo] = useState('Your Logo Here');
-  const [designerTagline, setDesignerTagline] = useState('Your Restaurant • Your Brand • Your Identity');
-  const [designerPhone, setDesignerPhone] = useState('+91 89045 28655');
-  const [designerAddress, setDesignerAddress] = useState('Your Address Here, Bidar');
-  const [designerInstagram, setDesignerInstagram] = useState('@yourbrand_');
-  const [designerTheme, setDesignerTheme] = useState<LabelTheme>(LABEL_THEMES[0]); // Luxury Blue
-  const [designerCap, setDesignerCap] = useState<'blue' | 'green' | 'red' | 'pink' | 'black' | 'gold' | 'cyan'>('blue');
-  const [designerSize, setDesignerSize] = useState<'500ml' | '1L'>('500ml');
-
-  // Floating notification toast state
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-
   // Active bottle preview modal state
   const [activePreviewBottle, setActivePreviewBottle] = useState<any | null>(null);
-
-  // Gallery Filter State
-  const [galleryFilter, setGalleryFilter] = useState<'all' | 'restaurant' | 'hotel' | 'cafe' | 'bar' | 'corporate'>('all');
 
   // Predefined Sample Data for Hero bottles (Available in-stock sizes)
   const heroBottles = [
@@ -274,53 +251,6 @@ export default function Home() {
     }
   ];
 
-  // Helper to pre-populate customizer with sample theme presets
-  const handleApplyPreset = (preset: typeof heroBottles[0]) => {
-    setDesignerName(preset.data.name);
-    setDesignerLogo(preset.data.logoText);
-    setDesignerTagline(preset.data.tagline);
-    setDesignerPhone(preset.data.phone);
-    setDesignerAddress(preset.data.address);
-    setDesignerInstagram(preset.data.instagram);
-    setDesignerTheme(preset.theme);
-    setDesignerCap(preset.cap);
-    setDesignerSize(preset.size);
-  };
-
-  // Filtered gallery items
-  const galleryItems = [
-    { id: 1, size: '500ml' as const, cap: 'gold' as const, theme: LABEL_THEMES[1], category: 'restaurant', name: 'Golden Spoon Restaurant', tagline: 'A Taste of Tradition', logo: 'Spoon Crest', phone: '+91 84561 23091', address: 'Udgir Rd, Bidar' },
-    { id: 2, size: '300ml' as const, cap: 'green' as const, theme: LABEL_THEMES[6], category: 'hotel', name: 'Paradise Grand Inn', tagline: 'Stay in Serenity & Comfort', logo: 'Grand Crest', phone: '+91 93425 61782', address: 'Near Fort, Bidar' },
-    { id: 3, size: '250ml' as const, cap: 'cyan' as const, theme: LABEL_THEMES[2], category: 'cafe', name: 'Brew & Bubble Cafe', tagline: 'Bites, Bubbles & Coffee', logo: 'Cup Icon', phone: '+91 76543 21098', address: 'College Road, Bidar' },
-    { id: 4, size: '1L' as const, cap: 'pink' as const, theme: LABEL_THEMES[5], category: 'bar', name: 'Tavern Social Club', tagline: 'Drafts, Eats & Music Beats', logo: 'Glass Crest', phone: '+91 89045 28111', address: 'Sandalwood Rd, Bidar' },
-    { id: 5, size: '500ml' as const, cap: 'black' as const, theme: LABEL_THEMES[9], category: 'corporate', name: 'Innovate Digital Tech', tagline: 'Empowering Businesses Daily', logo: 'Digital Star', phone: '+91 90123 45678', address: 'Industrial Area, Bidar' },
-    { id: 6, size: '250ml' as const, cap: 'blue' as const, theme: LABEL_THEMES[0], category: 'luxury', name: 'The Sapphire Banquet', tagline: 'Exquisite Wedding Venues', logo: 'Gem Emblem', phone: '+91 98877 66554', address: 'Ring Road, Bidar' },
-    { id: 7, size: '300ml' as const, cap: 'gold' as const, theme: LABEL_THEMES[11], category: 'luxury', name: 'Viceroy Palace Suites', tagline: 'Royal Heritage Stays', logo: 'Crest Gold', phone: '+91 81234 56789', address: 'Nandi Hills, Bidar' },
-    { id: 8, size: '500ml' as const, cap: 'black' as const, theme: LABEL_THEMES[10], category: 'corporate', name: 'Elite Advisory Partners', tagline: 'Trust • Integrity • Growth', logo: 'Shield Badge', phone: '+91 88990 01122', address: 'New Market, Bidar' },
-    { id: 9, size: '2L' as const, cap: 'red' as const, theme: LABEL_THEMES[8], category: 'restaurant', name: 'Spice Route Buffet', tagline: 'Unlimited Flavours, One Roof', logo: 'Chili Crest', phone: '+91 95544 33221', address: 'Gumpa Road, Bidar' }
-  ];
-
-  const filteredGallery = galleryFilter === 'all' 
-    ? galleryItems 
-    : galleryItems.filter(item => item.category === galleryFilter);
-
-  // Quick navigation to order page with customizer values
-  const handleLaunchOrder = () => {
-    if (guardOrderAction(user, navigate, language)) return;
-    const customLabelData = {
-      name: designerName,
-      logoText: designerLogo,
-      tagline: designerTagline,
-      phone: designerPhone,
-      address: designerAddress,
-      instagram: designerInstagram,
-      themeId: designerTheme.id,
-      capColor: designerCap,
-      size: designerSize
-    };
-    navigate('/order', { state: { prefilledLabel: customLabelData } });
-  };
-
   const handleCustomizeSizeCard = (bot: typeof heroBottles[0]) => {
     if (guardOrderAction(user, navigate, language)) return;
     const customLabelData = {
@@ -335,61 +265,22 @@ export default function Home() {
     setActivePreviewBottle(bot);
   };
 
-  const handleRequestQuote = (bot: typeof heroBottles[0]) => {
-    if (guardOrderAction(user, navigate, language)) return;
-    const customLabelData = {
-      themeId: bot.theme.id,
-      capColor: bot.cap,
-      size: bot.size
-    };
-    navigate('/order', { state: { prefilledLabel: customLabelData } });
-  };
-
-  const handleScrollToCustomizer = () => {
-    if (guardOrderAction(user, navigate, language)) return;
-    navigate('/order');
-  };
-
-  const handleMMSolutionOrder = () => {
-    if (guardOrderAction(user, navigate, language)) return;
-    navigate('/order', { state: { brandingType: 'Any', fromMMSolution: true } });
-  };
-
-  const handleScrollToTemplates = () => {
-    if (guardOrderAction(user, navigate, language)) return;
-    navigate('/order', { state: { brandingType: 'Any' } });
-  };
-
   return (
     <div className="w-full bg-gradient-to-b from-sky-100/60 via-sky-50 to-blue-50/50">
       
       <Storefront/><Catalog embedded/>
 
-      {/* ========================================================
-          2. OUR BOTTLE SIZES SECTION (Realistic Bottle size cards)
-          ======================================================== */}
-      <section id="sizes-section" className="bg-white/70 backdrop-blur-sm py-8 sm:py-12 border-b border-sky-100">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          
-          <div className="text-center max-w-2xl mx-auto mb-6 sm:mb-8">
-            <span className="text-blue-600 text-[11px] font-black uppercase tracking-widest bg-blue-50/90 border border-blue-200/80 px-3.5 py-1 rounded-full shadow-2xs">
-              {language === 'en' ? 'Design studio' : 'ಗಾತ್ರವನ್ನು ಆಯ್ಕೆಮಾಡಿ'}
-            </span>
-            <h2 className="font-display text-2xl sm:text-[28px] font-black text-slate-900 tracking-tight mt-3">
-              {t.sizesTitle}
-            </h2>
-            <div className="mt-2.5 flex items-center justify-center gap-2">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-800 bg-amber-50/90 border border-amber-200 px-3.5 py-1 rounded-full shadow-2xs">
-                {language==="en"?"Sample concepts · Final artwork by MM Solution":"ಮಾದರಿ ವಿನ್ಯಾಸಗಳು"}
-              </span>
-            </div>
+      <section id="sizes-section">
+        <div>
+          <div className="section-heading">
+            <h2>{t.sizesTitle}</h2>
+            <Link to="/our-work">{language === 'en' ? 'Our work' : 'ನಮ್ಮ ಕೆಲಸ'} <ArrowRight size={18}/></Link>
           </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 max-w-3xl mx-auto gap-5 sm:gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
             {heroBottles.map((bot, index) => (
               <motion.div 
                 key={index}
-                initial={{ opacity: 0, y: 15 }}
+                initial={{ y: 15 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
                 transition={{ duration: 0.4, delay: index * 0.08 }}
@@ -398,7 +289,7 @@ export default function Home() {
               >
                 <div className="w-full flex flex-col items-center">
                   {/* Bottle Mockup */}
-                  <div className="h-[115px] sm:h-[165px] w-auto flex items-center justify-center mb-3 relative">
+                  <div className="h-[190px] sm:h-[245px] w-auto flex items-center justify-center mb-3 relative">
                     <div className="absolute inset-0 bg-sky-200/20 rounded-full blur-xl group-hover:bg-sky-300/30 transition-all pointer-events-none"></div>
                     <BottleMockup 
                       size={bot.size}
@@ -434,7 +325,7 @@ export default function Home() {
                   <button
                     type="button"
                     onClick={() => handlePreviewSizeCard(bot)}
-                    className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold text-slate-700 bg-slate-100/90 hover:bg-slate-200/80 transition-colors cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold text-slate-700 bg-slate-100/90 hover:bg-slate-200/80 transition-colors cursor-pointer "
                   >
                     <Eye className="w-3.5 h-3.5 text-slate-600" />
                     <span>{t.previewLabel}</span>
@@ -442,7 +333,7 @@ export default function Home() {
                   <button
                     type="button"
                     onClick={() => handleCustomizeSizeCard(bot)}
-                    className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 transition-colors shadow-xs cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 transition-colors shadow-xs cursor-pointer "
                   >
                     <span>{t.customizeLabel}</span>
                     <ChevronRight className="w-3.5 h-3.5" />
@@ -455,265 +346,31 @@ export default function Home() {
         </div>
       </section>
 
-      {/* ========================================================
-          3. TRUST & CERTIFICATIONS
-          ======================================================== */}
-      <section className="bg-mesh-water py-5 sm:py-8 border-b border-sky-100">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          
-          <div className="text-center max-w-3xl mx-auto mb-4 sm:mb-6">
-            <span className="text-blue-600 text-[10px] sm:text-xs font-black uppercase tracking-widest bg-white/90 border border-sky-200 px-3 py-0.5 rounded-full shadow-2xs">
-              {language === 'en' ? 'Trust & Certification' : 'ವಿಶ್ವಾಸ ಮತ್ತು ಪ್ರಮಾಣೀಕರಣ'}
-            </span>
-            <h2 className="text-[22px] font-black text-slate-900 tracking-tight mt-2 mb-1">
-              {t.trustTitle}
-            </h2>
-            <p className="text-xs text-slate-600 leading-relaxed max-w-xl mx-auto font-medium">
-              {t.trustSubtitle}
-            </p>
-          </div>
-
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            
-            {/* FSSAI License */}
-            <div className="glass-panel p-3.5 sm:p-4 rounded-2xl shadow-3d-card hover:border-blue-300 transition-all duration-300 group flex flex-col justify-between">
-              <div>
-                <div className="w-9 h-9 bg-blue-500/10 rounded-full flex items-center justify-center mb-2 border border-blue-200/80 text-blue-600 group-hover:scale-105 transition-transform duration-300">
-                  <Award className="w-4.5 h-4.5" />
-                </div>
-                <h3 className="text-xs sm:text-sm font-extrabold text-slate-950 tracking-tight mb-0.5">
-                  {t.fssaiLabel}
-                </h3>
-                <p className="text-[11px] text-slate-500 leading-relaxed font-medium">
-                  {t.fssaiDesc}
-                </p>
-              </div>
-              <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] font-bold">
-                <span className="text-slate-400 uppercase tracking-wider">
-                  {language === 'en' ? 'License Registered' : 'ಪರವಾನಗಿ ನೋಂದಾಯಿತ'}
-                </span>
-                <span className="text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md border border-emerald-200 text-[9.5px]">
-                  {language === 'en' ? 'Compliant' : 'ಅನುಸರಣೆ'}
-                </span>
-              </div>
-            </div>
-
-            {/* BIS / ISI Certification */}
-            <div className="glass-panel p-3.5 sm:p-4 rounded-2xl shadow-3d-card hover:border-emerald-300 transition-all duration-300 group flex flex-col justify-between">
-              <div>
-                <div className="w-9 h-9 bg-emerald-500/10 rounded-full flex items-center justify-center mb-2 border border-emerald-200/80 text-emerald-600 group-hover:scale-105 transition-transform duration-300">
-                  <ShieldCheck className="w-4.5 h-4.5" />
-                </div>
-                <h3 className="text-xs sm:text-sm font-extrabold text-slate-950 tracking-tight mb-0.5">
-                  {t.bisLabel}
-                </h3>
-                <p className="text-[11px] text-slate-500 leading-relaxed font-medium">
-                  {t.bisDesc}
-                </p>
-              </div>
-              <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] font-bold">
-                <span className="text-slate-400 uppercase tracking-wider">
-                  {language === 'en' ? 'ISI Certified' : 'ಐಎಸ್‌ಐ ಪ್ರಮಾಣೀಕೃತ'}
-                </span>
-                <span className="text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md border border-emerald-200 text-[9.5px]">
-                  IS 14543
-                </span>
-              </div>
-            </div>
-
-            {/* ISO 9001:2015 QMS */}
-            <div className="glass-panel p-3.5 sm:p-4 rounded-2xl shadow-3d-card hover:border-indigo-300 transition-all duration-300 group flex flex-col justify-between">
-              <div>
-                <div className="w-9 h-9 bg-indigo-500/10 rounded-full flex items-center justify-center mb-2 border border-indigo-200/80 text-indigo-600 group-hover:scale-105 transition-transform duration-300">
-                  <Award className="w-4.5 h-4.5" />
-                </div>
-                <h3 className="text-xs sm:text-sm font-extrabold text-slate-950 tracking-tight mb-0.5">
-                  {t.isoLabel}
-                </h3>
-                <p className="text-[11px] text-slate-500 leading-relaxed font-medium">
-                  {t.isoDesc}
-                </p>
-              </div>
-              <div className="mt-2.5 pt-2 border-t border-slate-50 flex items-center justify-between text-[10px] font-bold">
-                <span className="text-slate-400 uppercase tracking-wider">
-                  {language === 'en' ? 'QMS Registered' : 'QMS ನೋಂದಾಯಿತ'}
-                </span>
-                <span className="text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded-md border border-indigo-100 text-[9.5px]">
-                  {language === 'en' ? 'Active' : 'ಸಕ್ರಿಯ'}
-                </span>
-              </div>
-            </div>
-
-            {/* Food Grade / BPA Free PET */}
-            <div className="glass-panel p-3.5 sm:p-4 rounded-2xl shadow-3d-card hover:border-emerald-300 transition-all duration-300 group flex flex-col justify-between">
-              <div>
-                <div className="w-9 h-9 bg-emerald-500/10 rounded-full flex items-center justify-center mb-2 border border-emerald-200/80 text-emerald-600 group-hover:scale-105 transition-transform duration-300">
-                  <Droplets className="w-4.5 h-4.5" />
-                </div>
-                <h3 className="text-xs sm:text-sm font-extrabold text-slate-950 tracking-tight mb-0.5">
-                  {t.bpaLabel}
-                </h3>
-                <p className="text-[11px] text-slate-500 leading-relaxed font-medium">
-                  {t.bpaDesc}
-                </p>
-              </div>
-              <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] font-bold">
-                <span className="text-slate-400 uppercase tracking-wider">
-                  {language === 'en' ? 'PET 1 Recyclable' : 'PET 1 ರಿಸೈಕಲ್'}
-                </span>
-                <span className="text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md border border-emerald-200 text-[9.5px]">
-                  {language === 'en' ? '100% Safe' : '೧೦೦% ಸುರಕ್ಷಿತ'}
-                </span>
-              </div>
-            </div>
-
-          </div>
-
-          {/* Bottom Trust Quote */}
-          <div className="mt-4 sm:mt-5 bg-white/70 p-2.5 sm:p-3 rounded-2xl border border-slate-200/40 flex flex-col sm:flex-row items-center gap-2.5 text-center sm:text-left justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-full bg-blue-50 flex items-center justify-center text-blue-600 shrink-0">
-                <ShieldCheck className="w-4 h-4" />
-              </div>
-              <div>
-                <p className="text-xs font-bold text-slate-900">
-                  {language === 'en' ? 'State Government Approved Water Source' : 'ರಾಜ್ಯ ಸರ್ಕಾರ ಅನುಮೋದಿಸಿದ ನೀರಿನ ಮೂಲ'}
-                </p>
-                <p className="text-[10.5px] text-slate-500 mt-0.5 font-medium">
-                  {language === 'en' 
-                    ? 'Bottled under stringent multi-stage RO, UV, and Ozone sterilization standards at Bidar, Karnataka.' 
-                    : 'ಬೀದರ್, ಕರ್ನಾಟಕದಲ್ಲಿ ಕಟ್ಟುನಿಟ್ಟಾದ ಬಹು-ಹಂತದ ಆರ್ ಒ, ಯುವಿ ಮತ್ತು ಓಝೋನ್ ಕ್ರಿಮಿನಾಶಕ ಮಾನದಂಡಗಳ ಅಡಿಯಲ್ಲಿ ಬಾಟಲ್ ಮಾಡಲಾಗಿದೆ.'}
-                </p>
-              </div>
-            </div>
-            <div className="text-[10px] font-bold text-slate-400 bg-slate-100/50 px-3 py-1 rounded-lg border border-slate-200/40 shrink-0 uppercase tracking-wider">
-              {language === 'en' ? 'Bidar Unit' : 'ಬೀದರ್ ಘಟಕ'}
-            </div>
-          </div>
-
+      <section className="standards">
+        <h2>{t.trustTitle}</h2>
+        <div>
+          {[[t.fssaiLabel,t.fssaiDesc], [t.bisLabel,t.bisDesc], [t.isoLabel,t.isoDesc], [t.bpaLabel,t.bpaDesc]].map(([name, description]) =>
+            <details key={name}>
+              <summary><ShieldCheck size={22}/>{name}<ChevronRight size={18}/></summary>
+              <p>{description}</p>
+            </details>
+          )}
         </div>
       </section>
 
-
-      {/* ========================================================
-          3. CONTACT & LOCATION HUB
-          ======================================================== */}
-      <section id="contact-hub" className="bg-slate-900 text-white py-8 sm:py-12 relative overflow-hidden">
-        {/* Decorative ambient blobs */}
-        <div className="absolute top-1/4 left-10 w-96 h-96 bg-blue-500/10 rounded-full blur-3xl pointer-events-none"></div>
-        <div className="absolute bottom-1/4 right-10 w-[500px] h-[500px] bg-indigo-500/10 rounded-full blur-3xl pointer-events-none"></div>
-
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-          <div className="text-center max-w-3xl mx-auto mb-6 sm:mb-8">
-            <h2 className="text-2xl sm:text-4xl font-black text-white tracking-tight">
-              {t.getInTouch}
-            </h2>
-            {t.contactDesc && (
-              <p className="text-slate-400 mt-1.5 text-xs sm:text-sm">
-                {t.contactDesc}
-              </p>
-            )}
+      <section id="contact-hub">
+        <div>
+          <h2>{t.getInTouch}</h2>
+          <p>{t.facilityDesc}</p>
+          <p>{t.inPersonVisits} · {t.welcomedAppointment}</p>
+          <div className="contact-links">
+            <a href="tel:+918904528655"><Phone size={18}/>+91 89045 28655</a>
+            <a href="https://wa.me/918904528655"><MessageSquare size={18}/>WhatsApp</a>
+            <a href="https://instagram.com/m.m_solutions__"><Instagram size={18}/>Instagram</a>
+            <Link to="/contact">{t.contactPage}<ArrowRight size={18}/></Link>
           </div>
-
-          <div className="bg-slate-950 rounded-3xl border border-slate-800 p-4 sm:p-6 md:p-8 shadow-2xl">
-            <div className="grid lg:grid-cols-12 gap-5 md:gap-8 items-stretch">
-              
-              {/* Left Column: Interactive Contact Channels */}
-              <div className="lg:col-span-6 flex flex-col justify-between space-y-4">
-                <div className="space-y-3">
-                  {/* Direct Phone Support */}
-                  <a 
-                    href="tel:+918904528655" 
-                    className="bg-slate-900/50 p-4 rounded-2xl border border-slate-800/80 hover:border-blue-500/80 hover:bg-slate-900/80 transition-all flex items-start gap-3.5 group cursor-pointer block text-left"
-                  >
-                    <div className="w-10 h-10 bg-blue-500/10 rounded-xl flex items-center justify-center shrink-0 border border-blue-500/20 text-blue-400 group-hover:scale-105 transition-transform">
-                      <Phone className="w-5 h-5" />
-                    </div>
-                    <div className="flex-1">
-                      <h4 className="text-sm font-extrabold text-white group-hover:text-blue-400 transition-colors">{t.callHotline}</h4>
-                      <p className="text-[11px] text-slate-400 mt-0.5 mb-2">
-                        {t.callHotlineDesc}
-                      </p>
-                      <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                        <span className="text-xs font-mono font-bold text-slate-200">+91 89045 28655</span>
-                        <span 
-                          className="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-white bg-blue-600 group-hover:bg-blue-500 px-3 py-1.5 rounded-xl transition-all shadow-md shadow-blue-950/50 w-[178px]"
-                        >
-                          {t.callNow} <Phone className="w-3 h-3" />
-                        </span>
-                      </div>
-                    </div>
-                  </a>
-
-                  {/* WhatsApp Support */}
-                  <a 
-                    href="https://wa.me/918904528655?text=Hello%20MM%20Solution,%20I%20have%20an%20inquiry%20regarding%20custom%20printed%20water%20bottles." 
-                    target="_blank" 
-                    rel="noopener noreferrer" 
-                    className="bg-slate-900/50 p-4 rounded-2xl border border-slate-800/80 hover:border-green-500/80 hover:bg-slate-900/80 transition-all flex items-start gap-3.5 group cursor-pointer block text-left"
-                  >
-                    <div className="w-10 h-10 bg-green-500/10 rounded-xl flex items-center justify-center shrink-0 border border-green-500/20 text-green-400 group-hover:scale-105 transition-transform">
-                      <MessageSquare className="w-5 h-5" />
-                    </div>
-                    <div className="flex-1">
-                      <h4 className="text-sm font-extrabold text-white group-hover:text-green-400 transition-colors">{t.whatsAppChat}</h4>
-                      <p className="text-[11px] text-slate-400 mt-0.5 mb-2">
-                        {t.whatsAppChatDesc}
-                      </p>
-                      <span 
-                        className="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-green-600 group-hover:bg-green-500 px-3 py-1.5 rounded-xl transition-all shadow-md shadow-green-950/50"
-                      >
-                        {t.messageWhatsApp} <ArrowRight className="w-3.5 h-3.5" />
-                      </span>
-                    </div>
-                  </a>
-
-                  {/* Instagram Portfolio */}
-                  <a 
-                    href="https://instagram.com/m.m_solutions__" 
-                    target="_blank" 
-                    rel="noopener noreferrer" 
-                    className="bg-slate-900/50 p-4 rounded-2xl border border-slate-800/80 hover:border-pink-500/80 hover:bg-slate-900/80 transition-all flex items-start gap-3.5 group cursor-pointer block text-left"
-                  >
-                    <div className="w-10 h-10 bg-pink-500/10 rounded-xl flex items-center justify-center shrink-0 border border-pink-500/20 text-pink-400 group-hover:scale-105 transition-transform">
-                      <Instagram className="w-5 h-5" />
-                    </div>
-                    <div className="flex-1">
-                      <h4 className="text-sm font-extrabold text-white group-hover:text-pink-400 transition-colors">{t.instaPortfolio}</h4>
-                      <p className="text-[11px] text-slate-400 mt-0.5 mb-2">
-                        {t.instaPortfolioDesc}
-                      </p>
-                      <span 
-                        className="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-pink-600 group-hover:bg-pink-500 px-3 py-1.5 rounded-xl transition-all shadow-md shadow-pink-950/50"
-                      >
-                        {t.followInsta} <Instagram className="w-3 h-3" />
-                      </span>
-                    </div>
-                  </a>
-                </div>
-
-                <div className="pt-3 border-t border-slate-800/60 text-center lg:text-left">
-                  <p className="text-xs text-slate-500">
-                    {t.preferEmails}<Link to="/contact" className="text-blue-400 hover:underline font-bold">{t.contactPage}</Link>.
-                  </p>
-                </div>
-              </div>
-
-              {/* Right Column: Embedded Google Map & Corporate Coordinates */}
-              <div className="lg:col-span-6 bg-slate-900/30 border border-slate-800/80 p-4 sm:p-5 rounded-3xl flex flex-col justify-between space-y-4">
-                <div>
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                      <MapPin className="w-5 h-5 text-red-400" /> {t.facilityTitle}
-                    </h3>
-                  </div>
-                  <p className="text-xs text-slate-400 mt-1">
-                    {t.facilityDesc}
-                  </p>
-                </div>
-
-                {/* Google Maps iFrame */}
-                <div className="flex-1 min-h-[300px] bg-slate-950 rounded-2xl overflow-hidden border border-slate-800 relative">
+        </div>
+        <div className="relative min-h-64 rounded-3xl overflow-hidden bg-blue-950">
                   <iframe 
                     src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d15214.35925348821!2d77.20231999999999!3d18.040292!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3bce5b66d40b92eb%3A0xe96cfcd6a570c99a!2sGovt.%20First%20Grade%20Degree%20College%20Bhalki!5e0!3m2!1sen!2sin!4v1700000000000!5m2!1sen!2sin" 
                     width="100%" 
@@ -725,49 +382,11 @@ export default function Home() {
                     className="absolute inset-0 w-full h-full"
                     title="MM Solutions Location Map"
                   ></iframe>
-                </div>
-
-                <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 flex items-center justify-between">
-                  <div className="text-left">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase block">{t.stateJurisdiction}</span>
-                    <span className="text-xs font-bold text-slate-300">{t.karnatakaIndia}</span>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase block">{t.inPersonVisits}</span>
-                    <span className="text-xs font-bold text-emerald-400">{t.welcomedAppointment}</span>
-                  </div>
-                </div>
-              </div>
-
-            </div>
-          </div>
         </div>
       </section>
 
-      {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 max-w-md w-full px-4 pointer-events-none">
-          <div className="bg-slate-900 text-white p-4 rounded-2xl shadow-2xl border border-slate-800 flex items-center justify-between gap-3 pointer-events-auto animate-in fade-in slide-in-from-bottom-5 duration-300">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-blue-500/20 flex items-center justify-center text-blue-400 shrink-0">
-                <Sparkles className="w-4 h-4" />
-              </div>
-              <div>
-                <p className="text-xs font-bold text-white">Live Design Studio</p>
-                <p className="text-[11px] text-slate-300 mt-0.5">{toastMessage}</p>
-              </div>
-            </div>
-            <button 
-              onClick={() => setToastMessage(null)}
-              className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      )}
-
       {activePreviewBottle && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
+        <div className="fixed inset-0 z-[70] flex items-start justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
           <div className="relative bg-white rounded-3xl max-w-4xl w-full overflow-hidden shadow-2xl border border-slate-100 flex flex-col md:flex-row my-8 animate-in zoom-in-95 duration-300">
             
             {/* Close Button */}
@@ -959,7 +578,7 @@ export default function Home() {
 
                 <button
                   onClick={() => {
-                    handleRequestQuote(activePreviewBottle);
+                    handleCustomizeSizeCard(activePreviewBottle);
                     setActivePreviewBottle(null);
                   }}
                   className="w-full inline-flex items-center justify-center gap-2 bg-blue-600 text-white py-3 rounded-2xl text-xs font-bold hover:bg-blue-700 transition-all active:scale-98 shadow-md shadow-blue-100 cursor-pointer"

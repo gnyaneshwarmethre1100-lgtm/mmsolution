@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { Heart } from 'lucide-react';
+import { ArrowRight, Heart } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useCart, useWishes } from '../store/cart';
 import { useCatalog } from '../lib/products';
@@ -70,7 +70,12 @@ export default function Catalog({ embedded = false }: { embedded?: boolean }) {
   }, [id, products, stock]);
   return (
     <section id="collection" className="shop scroll-mt-20">
-      {embedded ? <h2>{heading}</h2> : <h1>{heading}</h1>}
+      {embedded ? (
+        <div className="section-heading">
+          <h2>{heading}</h2>
+          <Link to="/compare">{en ? 'Compare sizes' : 'ಹೋಲಿಸಿ'} <ArrowRight size={18}/></Link>
+        </div>
+      ) : <h1>{heading}</h1>}
       {!embedded && !id && (
         <div className="shop-tools">
           <input
@@ -112,17 +117,15 @@ export default function Catalog({ embedded = false }: { embedded?: boolean }) {
               whileInView={{ opacity: 1 }}
               viewport={{ once: true }}
             >
-              <Link to={'/product/' + size}>
-                <img
-                  loading="lazy"
-                  className={p?.image ? '' : 'concept'}
-                  src={p?.image || '/water.webp'}
-                  alt={p?.image ? size + ' MM Solution water' : '500 ml concept illustration'}
-                />
+              <Link className="product-photo" to={'/product/' + size}>
+                {p?.image ? (
+                  <img loading="lazy" src={p.image} alt={size + ' MM Solution water'} />
+                ) : (
+                  <img loading="lazy" className={'concept size-' + size} src="/sizes.webp"
+                    alt={size + ' MM Solution concept'} />
+                )}
+                <small>{p?.image ? p.category || 'Bottled water' : en ? 'Concept' : 'ಮಾದರಿ'}</small>
               </Link>
-              <small>
-                {p?.image ? p.category || 'Bottled water' : 'Concept artwork · 500 ml shown'}
-              </small>
               <div className="flex justify-between items-center mt-3">
                 <h3>
                   <Link to={'/product/' + size}>
@@ -149,11 +152,10 @@ export default function Catalog({ embedded = false }: { embedded?: boolean }) {
                     ? p.stock + ' boxes available'
                     : 'Available to order'}
               </p>
-              <p>
-                {p?.ratings
-                  ? '★ ' + (p.stars / p.ratings).toFixed(1) + ' (' + p.ratings + ' verified ratings)'
-                  : 'No ratings yet'}
-              </p>
+              {!!p?.ratings && <p>
+                { '★ ' + (p.stars / p.ratings).toFixed(1) + ' (' + p.ratings + ' verified ratings)'
+                }
+              </p>}
               <b>₹99.99 / 12 {en ? 'bottles' : 'ಬಾಟಲಿಗಳು'}</b>
               <div className="shop-tools">
                 <button
