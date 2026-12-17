@@ -12,7 +12,7 @@ export default function Cart() {
     navigate = useNavigate();
   const en = language === 'en';
   return (
-    <section className="max-w-3xl mx-auto px-5 py-14 space-y-6">
+    <section className="basket max-w-3xl mx-auto px-5 py-14 space-y-6">
       <h1 className="text-4xl font-bold">{en ? 'Your cart' : 'ನಿಮ್ಮ ಕಾರ್ಟ್'}</h1>
       {!lines.length ? (
         <p>{en ? 'Your cart is empty.' : 'ಕಾರ್ಟ್ ಖಾಲಿಯಾಗಿದೆ.'}</p>
@@ -71,7 +71,7 @@ export default function Cart() {
           </p>
         </>
       )}
-      <Link className="text-blue-700 underline" to="/">
+      <Link className="water-outline w-fit" to="/shop">
         {en ? 'Continue shopping' : 'ಮುಖಪುಟ'}
       </Link>
     </section>

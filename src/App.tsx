@@ -17,12 +17,13 @@ import {
   LogOut,
   Share2,
 } from 'lucide-react';
-import { Toaster } from 'react-hot-toast';
+import toast, { Toaster } from 'react-hot-toast';
 import { useStore } from './store/useStore';
 import { cartLines, useCart } from './store/cart';
 import { AppUpdateModal } from './components/AppUpdateModal';
 import OfflineIndicator from './components/OfflineIndicator';
 import ShareModal from './components/ShareModal';
+import { MotionConfig } from 'motion/react';
 import Home from './pages/Home';
 
 const Order = lazy(() => import('./pages/Order'));
@@ -37,7 +38,7 @@ const Admin = lazy(async () => {
   try {
     await loadBills();
   } catch {
-    (await import('react-hot-toast')).default.error('Statement bills unavailable');
+    toast.error('Statement bills unavailable');
   }
   return import('./pages/AdminDashboard');
 });
@@ -83,7 +84,7 @@ function Layout() {
       <header className={scrolled ? 'water-nav scrolled' : 'water-nav'}>
         <Link className="water-brand" to="/">
           <img width="38" height="46" src="/drop.svg" alt="" />
-          MM SOLUTION
+          <span>MM<small>SOLUTION</small></span>
         </Link>
         <nav
           className={menu ? 'expanded' : ''}
@@ -95,13 +96,17 @@ function Layout() {
           }}
         >
           <NavLink to="/">{en ? 'Home' : 'ಮುಖಪುಟ'}</NavLink>
-          <NavLink to="/shop">{en ? 'Shop' : 'ಅಂಗಡಿ'}</NavLink>
-          <details>
+          <details onBlur={e => {
+            if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
+          }} onKeyDown={e => {
+            if (e.key === 'Escape') e.currentTarget.open = false;
+          }}>
             <summary className="flex items-center gap-1">
-              {en ? 'Categories' : 'ವರ್ಗಗಳು'}
+              {en ? 'Shop' : 'ಅಂಗಡಿ'}
               <ChevronDown size={15} />
             </summary>
             <div>
+              <Link to="/shop">{en ? "Shop all" : "ಎಲ್ಲಾ ಉತ್ಪನ್ನಗಳು"}</Link>
               <Link to="/categories">All categories</Link>
               <Link to="/new">New Arrivals</Link>
               <Link to="/best">Best Sellers</Link>
@@ -150,7 +155,7 @@ function Layout() {
           <Link className="water-cart" to="/cart">
             <ShoppingBag size={19} />
             <span>{en ? 'Cart' : 'ಕಾರ್ಟ್'}</span>
-            <b>{count}</b>
+            <b key={count}>{count}</b>
           </Link>
           <button
             className="lg:hidden"
@@ -222,7 +227,7 @@ function Layout() {
 export default function App() {
   return (
     <BrowserRouter>
-      <Layout />
+      <MotionConfig reducedMotion="user"><Layout /></MotionConfig>
     </BrowserRouter>
   );
 }

@@ -18,10 +18,20 @@ const assert = require('node:assert/strict');
     );
     const go = async (path) => {
       await page.goto('http://localhost:4173' + path);
-      await page.waitForSelector('main');
-      await page.waitForTimeout(420);
+      await page.waitForFunction(() => {
+        const content = document.querySelector('main')?.innerText.trim();
+        return content && content !== 'Loading…';
+      });
     };
+    await page.addInitScript(() => {
+      new MutationObserver(() => {
+        if (document.querySelector('.water-track[data-opening]')) window.sawIntro = true;
+      }).observe(document, { childList: true, subtree: true });
+    });
     await go('/');
+    await page.waitForSelector('.water-track.ready:not([data-opening])');
+    assert.equal(await page.evaluate(() => window.sawIntro), true);
+    assert.equal(await page.locator('h1').innerText(), 'Your brand.\nOur water.');
     for (const width of [1440, 1024, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
       await page.waitForTimeout(300);
@@ -33,6 +43,26 @@ const assert = require('node:assert/strict');
       );
     }
     await page.setViewportSize({ width: 1280, height: 850 });
+    await page.waitForSelector('.water-track.ready');
+    const scrub = async (progress) => {
+      await page.evaluate((p) => {
+        const track = document.querySelector('.water-track');
+        scrollTo({
+          top: p * (track.offsetHeight - track.firstElementChild.clientHeight),
+          behavior: 'instant',
+        });
+      }, progress);
+      await page.waitForFunction((p) => {
+        const actual = document.querySelector('.water-track').style.getPropertyValue('--progress');
+        return actual && Math.abs(Number(actual) - p) < 0.01;
+      }, progress);
+    };
+    await scrub(0.5);
+    await scrub(1);
+    assert.equal(await page.locator('h1').evaluate((el) => el.style.opacity), '0');
+    assert.equal(await page.locator('.water-tagline').evaluate(el => getComputedStyle(el).opacity), '1');
+    await scrub(0);
+    assert.equal(await page.locator('h1').evaluate((el) => el.style.opacity), '1');
     await page.locator('.water-360').click();
     await page.waitForSelector('dialog canvas');
     await page.waitForTimeout(1500);

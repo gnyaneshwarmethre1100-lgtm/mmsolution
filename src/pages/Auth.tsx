@@ -3,7 +3,6 @@ import { auth } from '../lib/firebase';
 import { Navigate, useSearchParams, useLocation } from 'react-router-dom';
 import { useState } from 'react';
 import { useStore } from '../store/useStore';
-import { Droplet } from 'lucide-react';
 export default function Auth() {
   const { user, language } = useStore();
   const [params] = useSearchParams();
@@ -27,8 +26,8 @@ export default function Auth() {
       />
     );
   return (
-    <div className="max-w-md mx-auto my-20 p-9 bg-white rounded-3xl shadow-xl text-center space-y-6">
-      <Droplet className="mx-auto text-blue-600" size={48} />
+    <div className="auth-card max-w-md mx-auto p-9 bg-white rounded-3xl shadow-xl text-center space-y-6">
+      <img className="mx-auto" width="44" src="/drop.svg" alt="" />
       <h1 className="text-3xl font-bold">
         {en ? (registering ? 'Create your account' : 'Sign in to MM Solution') : 'ಲಾಗಿನ್ ಮಾಡಿ'}
       </h1>
